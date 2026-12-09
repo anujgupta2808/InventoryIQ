@@ -5,7 +5,7 @@ A modern, commercial-grade Inventory Management SaaS platform designed for shopk
 Inspired by premium black-and-gold enterprise dashboard aesthetics (#090909, #151515, #1B1B1B, #F5B942).
 
 ---
-Live Link:https://anujgupta2808.github.io/InventoryIQ/
+Live Link : https://anujgupta2808.github.io/InventoryIQ/
 
 ## ⚡ Quick Start (React + Vite)
 
