@@ -5,7 +5,6 @@ import { isSupabaseConfigured } from '../../services/supabaseClient';
 export const ResetPasswordPage = () => {
   const {
     setCurrentPage,
-    demoResetSession,
     resetPassword,
     showToast,
     isAuthenticated
@@ -25,12 +24,8 @@ export const ResetPasswordPage = () => {
     }
   }, [isAuthenticated, setCurrentPage]);
 
-  // In production with Supabase, active recovery session is managed via Supabase Auth
-  const isSessionValid = isSupabaseConfigured() || Boolean(
-    demoResetSession &&
-    demoResetSession.email &&
-    Date.now() <= (demoResetSession.expiresAt || 0)
-  );
+  // Active recovery session is managed via Supabase Auth URL token
+  const isSessionValid = isSupabaseConfigured();
 
   const calculateStrength = (pass) => {
     let score = 0;
@@ -118,7 +113,7 @@ export const ResetPasswordPage = () => {
             </div>
             <h5 className="text-white fw-bold mb-2">Recovery Request Required</h5>
             <p className="text-secondary small mb-4">
-              Direct arbitrary password resets are restricted. You must initiate a simulated recovery session via Forgot Password before resetting your credentials.
+              Direct password resets are restricted. Please initiate a password recovery email via Forgot Password and open the verification link sent to your inbox.
             </p>
             <div className="d-flex flex-column gap-2">
               <button
@@ -145,13 +140,9 @@ export const ResetPasswordPage = () => {
                 <span className="badge badge-gold" style={{ fontSize: '0.7rem' }}>
                   <i className="bi bi-check-circle-fill me-1"></i>Verified Recovery Session
                 </span>
-                <span className="text-secondary" style={{ fontSize: '0.72rem' }}>15-min token</span>
-              </div>
-              <div className="text-white small fw-semibold">
-                Target: {demoResetSession?.email}
               </div>
               <p className="text-secondary mb-0 mt-1" style={{ fontSize: '0.72rem' }}>
-                Simulated reset mechanism. Not equivalent to verified email recovery.
+                Enter a strong new password for your authenticated workspace account.
               </p>
             </div>
 

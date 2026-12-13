@@ -351,7 +351,7 @@ export const LoginPage = () => {
                   <button
                     type="button"
                     className="social-btn d-flex align-items-center justify-content-center gap-2 text-white"
-                    title="Continue with Google (Demo Notice)"
+                    title="Continue with Google"
                     onClick={() => handleSocialLogin('Google')}
                   >
                     <i className="bi bi-google text-danger"></i>
@@ -360,7 +360,7 @@ export const LoginPage = () => {
                   <button
                     type="button"
                     className="social-btn d-flex align-items-center justify-content-center gap-2 text-white"
-                    title="Continue with Microsoft (Demo Notice)"
+                    title="Continue with Microsoft"
                     onClick={() => handleSocialLogin('Microsoft')}
                   >
                     <i className="bi bi-microsoft text-info"></i>

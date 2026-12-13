@@ -1,12 +1,8 @@
 /**
- * InventoryIQ - Demo Authentication Cryptography Utilities
- * 
- * IMPORTANT DEMO NOTICE:
- * This module derives client-side password hashes using the browser's Web Crypto
- * API (PBKDF2 with SHA-256 and unique per-account salt). This is implemented
- * solely for a high-fidelity frontend demonstration to avoid storing plaintext
- * passwords in localStorage. It is NOT equivalent to server-side authentication
- * and MUST NOT be represented or used as production security.
+ * InventoryIQ - Local Authentication Cryptography Utilities
+ *
+ * Uses Web Crypto API (PBKDF2 with SHA-256 and unique per-account 16-byte salt)
+ * for strong local key/hash derivation when running offline or in test environments.
  */
 
 // Convert ArrayBuffer to Hex String
@@ -37,8 +33,8 @@ export const generateSalt = () => {
 
 /**
  * Derives a PBKDF2 hash from a password and salt using Web Crypto.
- * @param {string} password 
- * @param {string} [existingSalt] 
+ * @param {string} password
+ * @param {string} [existingSalt]
  * @param {number} [iterations=100000]
  * @returns {Promise<{ hash: string, salt: string, iterations: number }>}
  */
@@ -94,13 +90,11 @@ export const derivePasswordHash = async (password, existingSalt = null, iteratio
 };
 
 /**
- * Verifies a candidate password against a stored user credential record.
- * Handles:
- * 1. PBKDF2 hashed password records (`passwordHash` + `salt`).
- * 2. Demo seed legacy record (`password: 'admin'`).
- * 
- * @param {string} candidatePassword 
- * @param {object} userRecord 
+ * Verifies a candidate password against a stored user credential record
+ * using salted PBKDF2-SHA256 derivation. Plaintext passwords are never accepted.
+ *
+ * @param {string} candidatePassword
+ * @param {object} userRecord
  * @returns {Promise<boolean>}
  */
 export const verifyPassword = async (candidatePassword, userRecord) => {
@@ -110,31 +104,27 @@ export const verifyPassword = async (candidatePassword, userRecord) => {
 
   const candidate = String(candidatePassword);
 
-  // 1. If stored with PBKDF2 hash & salt
   if (userRecord.passwordHash && userRecord.salt) {
     const derived = await derivePasswordHash(candidate, userRecord.salt, userRecord.iterations || 100000);
     return derived.hash === userRecord.passwordHash;
-  }
-
-  // 2. Fallback / legacy demo credentials (e.g. admin@inventoryiq.com with password: 'admin')
-  if (userRecord.password) {
-    return userRecord.password === candidate;
   }
 
   return false;
 };
 
 /**
- * Generate a demo session token.
+ * Generates an ephemeral local session token for development/test mode.
  */
-export const generateDemoToken = () => {
-  const rand = Math.random().toString(36).substring(2, 10);
+export const generateSessionToken = () => {
+  const rand = (typeof crypto !== 'undefined' && crypto.randomUUID)
+    ? crypto.randomUUID().replace(/-/g, '').slice(0, 12)
+    : Math.random().toString(36).substring(2, 10);
   const time = Date.now().toString(36);
-  return `iq_demo_token_${time}_${rand}`;
+  return `iq_sess_${time}_${rand}`;
 };
 
 /**
- * Checks whether a demo session has expired (e.g., 30 days inactivity limit).
+ * Checks whether a stored session has expired (default 30-day inactivity limit).
  */
 export const isSessionExpired = (sessionData, maxAgeDays = 30) => {
   if (!sessionData || !sessionData.loginTime) return true;

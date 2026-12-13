@@ -70,23 +70,18 @@ const wrongCheck = crypto.pbkdf2Sync('wrongpassword', Buffer.from(salt, 'hex'), 
 assert(wrongCheck !== derivedHash, 'Incorrect candidate password is safely rejected');
 
 // --------------------------------------------------------------------------
-// TEST SUITE 3: Seed Data & Local Storage Sanitization
+// TEST SUITE 3: Seed Data Elimination & Local Storage Sanitization
 // --------------------------------------------------------------------------
-console.log('\n[Suite 3: Seed Data Sanitation]');
+console.log('\n[Suite 3: Production Clean Seed Verification]');
 const seedDataPath = path.resolve('react-frontend/src/data/seedData.js');
 const seedDataContent = fs.readFileSync(seedDataPath, 'utf8');
 
 assert(!seedDataContent.includes('password: "admin"'), 'Seed data contains NO plaintext password: "admin"');
-assert(seedDataContent.includes('passwordHash:'), 'Seed data stores PBKDF2 passwordHash');
-assert(seedDataContent.includes('salt:'), 'Seed data stores unique cryptographic salt');
-
-// Verify demo admin hash matches 'admin'
-const adminMatch = seedDataContent.match(/passwordHash:\s*"([a-f0-9]+)"/);
-const saltMatch = seedDataContent.match(/salt:\s*"([a-f0-9]+)"/);
-if (adminMatch && saltMatch) {
-  const adminDerived = crypto.pbkdf2Sync('admin', Buffer.from(saltMatch[1], 'hex'), 100000, 32, 'sha256').toString('hex');
-  assert(adminDerived === adminMatch[1], 'Precomputed seed PBKDF2 hash successfully verifies against demo password "admin"');
-}
+assert(!seedDataContent.includes('admin@inventoryiq.com'), 'Seed data contains NO hardcoded demo admin email');
+assert(!seedDataContent.includes('passwordHash:'), 'Seed data contains NO hardcoded precomputed admin password hash');
+assert(seedDataContent.includes('export const DEFAULT_USERS = [];'), 'DEFAULT_USERS is completely empty for production');
+assert(seedDataContent.includes('export const INITIAL_USER = null;'), 'INITIAL_USER is null for production');
+assert(seedDataContent.includes('export const INITIAL_PRODUCTS = [];'), 'INITIAL_PRODUCTS is empty for production');
 
 // --------------------------------------------------------------------------
 // TEST SUITE 4: TOTP MFA QR Code & Assurance

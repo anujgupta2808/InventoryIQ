@@ -6,8 +6,8 @@ export const ProfilePage = () => {
 
   const [name, setName] = useState(user?.name || '');
   const [email, setEmail] = useState(user?.email || '');
-  const [phone, setPhone] = useState(user?.phone || '+91 98765 43210');
-  const [role] = useState(user?.role || 'Admin');
+  const [phone, setPhone] = useState(user?.phone || '');
+  const [role] = useState(user?.role || 'owner');
 
   // Password fields
   const [currentPassword, setCurrentPassword] = useState('');
@@ -88,22 +88,24 @@ export const ProfilePage = () => {
             >
               {user?.name ? user.name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase() : 'IQ'}
             </div>
-            <h4 className="text-white fw-bold mb-1">{user?.name || 'Administrator'}</h4>
+            <h4 className="text-white fw-bold mb-1">{user?.name || 'Account Holder'}</h4>
             <span className="badge badge-gold mb-2">{role}</span>
             <p className="text-secondary small mb-3">{user?.email || ''}</p>
 
             <div className="p-3 bg-secondary-dark rounded text-start small">
               <div className="d-flex justify-content-between py-1 border-bottom border-secondary">
                 <span className="text-secondary">Role:</span>
-                <span className="text-white fw-medium">Super Administrator</span>
+                <span className="text-white fw-medium text-capitalize">{role}</span>
               </div>
               <div className="d-flex justify-content-between py-1 border-bottom border-secondary">
-                <span className="text-secondary">Permissions:</span>
-                <span className="text-success fw-medium">Full Access</span>
+                <span className="text-secondary">Organization:</span>
+                <span className="text-white fw-medium">{user?.organizationName || user?.businessName || 'My Workspace'}</span>
               </div>
               <div className="d-flex justify-content-between py-1">
                 <span className="text-secondary">Member Since:</span>
-                <span className="text-white">Oct 2024</span>
+                <span className="text-white">
+                  {user?.createdAt ? new Date(user.createdAt).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : 'Active'}
+                </span>
               </div>
             </div>
           </div>

@@ -58,7 +58,7 @@ describe('Phase 5 — Complete 23-Step Commercial Regression Workflow', () => {
     // Step 1: Login & Password Derivation
     // ------------------------------------------------------------------------
     const userPassword = 'InventoryIQ@2026';
-    const salt = 'demo_tenant_salt_123';
+    const salt = '0123456789abcdef0123456789abcdef';
     const derivedResult = await derivePasswordHash(userPassword, salt);
     expect(derivedResult).toBeDefined();
     expect(derivedResult.hash).toBeDefined();

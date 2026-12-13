@@ -218,7 +218,7 @@ export const InventoryPage = () => {
       costPrice: cleanCost,
       stock: cleanStock,
       minStock: cleanMinStock,
-      supplierName: matchedSupplier?.name || 'Local Supplier'
+      supplierName: matchedSupplier?.name || ''
     };
 
     if (modalMode === 'add') {

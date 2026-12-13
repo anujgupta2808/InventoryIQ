@@ -124,7 +124,7 @@ export const DashboardPage = () => {
         <div>
           <h1 className="page-header-title">Dashboard</h1>
           <p className="page-header-subtitle">
-            Welcome back, <span className="gold-text fw-medium">{user?.name || 'Administrator'}</span>! Here's your business overview.
+            Welcome back, <span className="gold-text fw-medium">{user?.name || 'User'}</span>! Here's your business overview.
           </p>
         </div>
         <div className="page-header-actions">

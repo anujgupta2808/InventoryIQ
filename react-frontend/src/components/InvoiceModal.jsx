@@ -119,8 +119,12 @@ Thank you for your business!
                   {user?.organizationName || user?.businessName || 'InventoryIQ'}
                 </h4>
               </div>
-              <small className="text-muted d-block">{user?.organizationType || 'Retail & Wholesale Distribution'}</small>
-              <small className="text-muted d-block">GSTIN: {user?.gstin || '07AAAAA0000A1Z5'}</small>
+              {user?.organizationType && (
+                <small className="text-muted d-block">{user.organizationType}</small>
+              )}
+              {user?.gstin && (
+                <small className="text-muted d-block">GSTIN: {user.gstin}</small>
+              )}
             </div>
             <div className="text-end">
               <h5 className="fw-bold text-gold mb-1">TAX INVOICE</h5>
@@ -271,7 +275,7 @@ Thank you for your business!
 
           {/* Footer Notes */}
           <div className="border-top border-secondary pt-3 text-center text-muted small">
-            Thank you for choosing InventoryIQ! For queries, contact support@inventoryiq.com.
+            Thank you for your business!{user?.email ? ` For queries, contact ${user.email}.` : ''}
           </div>
         </div>
       </div>

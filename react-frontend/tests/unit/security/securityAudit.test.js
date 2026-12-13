@@ -4,7 +4,12 @@ import { authService, validatePasswordPolicy } from '../../../src/services/authS
 import { mfaService } from '../../../src/services/mfaService';
 import { storageService } from '../../../src/services/storageService';
 import { productService } from '../../../src/services/productService';
-import { isSessionExpired, generateDemoToken, derivePasswordHash, verifyPassword } from '../../../src/utils/cryptoAuth';
+import { isSessionExpired, generateSessionToken, derivePasswordHash, verifyPassword } from '../../../src/utils/cryptoAuth';
+import {
+  INITIAL_CATEGORIES, INITIAL_PRODUCTS, INITIAL_SALES,
+  INITIAL_PURCHASES, INITIAL_SUPPLIERS, INITIAL_CUSTOMERS,
+  INITIAL_SESSIONS, INITIAL_AUDIT_LOGS, DEFAULT_USERS, INITIAL_USER
+} from '../../../src/data/seedData';
 import fs from 'fs';
 import path from 'path';
 
@@ -29,6 +34,20 @@ describe('Security & Multi-Tenant Authentication Audit (Phase 3)', () => {
           expect(res.success).toBe(false);
           expect(res.message).toMatch(/logged in/i);
         });
+    });
+
+    it('has zero demo or seeded business/user data in production bundle', () => {
+      expect(INITIAL_CATEGORIES).toEqual([]);
+      expect(INITIAL_PRODUCTS).toEqual([]);
+      expect(INITIAL_SALES).toEqual([]);
+      expect(INITIAL_PURCHASES).toEqual([]);
+      expect(INITIAL_SUPPLIERS).toEqual([]);
+      expect(INITIAL_CUSTOMERS).toEqual([]);
+      expect(INITIAL_SESSIONS).toEqual([]);
+      expect(INITIAL_AUDIT_LOGS).toEqual([]);
+      expect(DEFAULT_USERS).toEqual([]);
+      expect(INITIAL_USER).toBeNull();
+      expect(authService.getStoredUsers()).toEqual([]);
     });
 
     it('rejects unauthenticated role assertion', () => {
@@ -175,7 +194,7 @@ describe('Security & Multi-Tenant Authentication Audit (Phase 3)', () => {
     it('identifies expired sessions based on max age policy', () => {
       const activeSession = {
         loginTime: new Date().toISOString(),
-        token: generateDemoToken()
+        token: generateSessionToken()
       };
       expect(isSessionExpired(activeSession, 30)).toBe(false);
 
@@ -183,7 +202,7 @@ describe('Security & Multi-Tenant Authentication Audit (Phase 3)', () => {
       const thirtyOneDaysAgo = new Date(Date.now() - 31 * 24 * 60 * 60 * 1000).toISOString();
       const expiredSession = {
         loginTime: thirtyOneDaysAgo,
-        token: generateDemoToken()
+        token: generateSessionToken()
       };
       expect(isSessionExpired(expiredSession, 30)).toBe(true);
 

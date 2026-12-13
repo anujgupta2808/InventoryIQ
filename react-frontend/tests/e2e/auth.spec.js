@@ -1,8 +1,8 @@
 import { test, expect } from '@playwright/test';
+import { registerAndSignIn } from './authHelper';
 
 test.describe('Workflow A: Authentication Flow & Route Protection', () => {
   test.beforeEach(async ({ page }) => {
-    // Clear browser storage before each test
     await page.goto('/');
     await page.evaluate(() => {
       localStorage.clear();
@@ -11,7 +11,7 @@ test.describe('Workflow A: Authentication Flow & Route Protection', () => {
     await page.reload();
   });
 
-  test('displays login screen for unauthenticated visitors', async ({ page }) => {
+  test('displays login screen for unauthenticated visitors without any demo auto-fill button', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByText(/Sign in to your InventoryIQ workspace/i)).toBeVisible();
     await expect(page.getByLabel(/^Email Address$/i)).toBeVisible();
@@ -19,31 +19,14 @@ test.describe('Workflow A: Authentication Flow & Route Protection', () => {
     await expect(page.getByRole('button', { name: /Auto-Fill Demo Account/i })).not.toBeVisible();
   });
 
-  test('populates credentials and authenticates successfully', async ({ page }) => {
-    await page.goto('/');
-    
-    // Fill credentials
-    await page.getByLabel(/^Email Address$/i).fill('admin@inventoryiq.com');
-    await page.getByLabel(/^Password$/i).fill('admin');
-    await expect(page.getByLabel(/^Email Address$/i)).toHaveValue('admin@inventoryiq.com');
-    await expect(page.getByLabel(/^Password$/i)).toHaveValue('admin');
-
-    // Click Sign In
-    await page.getByRole('button', { name: /Sign In/i }).click();
-
-    // Verify redirected to Dashboard
+  test('registers a new account and authenticates successfully', async ({ page }) => {
+    await registerAndSignIn(page);
     await expect(page.getByRole('heading', { level: 1, name: /Dashboard/i })).toBeVisible();
     await expect(page.locator('.page-header-subtitle')).toBeVisible();
   });
 
   test('logs out and redirects back to protected login screen', async ({ page }) => {
-    await page.goto('/');
-
-    // Sign in
-    await page.getByLabel(/^Email Address$/i).fill('admin@inventoryiq.com');
-    await page.getByLabel(/^Password$/i).fill('admin');
-    await page.getByRole('button', { name: /Sign In/i }).click();
-    await expect(page.getByRole('heading', { level: 1, name: /Dashboard/i })).toBeVisible();
+    await registerAndSignIn(page);
 
     // Sign out from Sidebar
     await page.getByRole('button', { name: /Sign Out/i }).first().click();

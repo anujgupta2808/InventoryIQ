@@ -1,19 +1,9 @@
 import { test, expect } from '@playwright/test';
+import { registerAndSignIn } from './authHelper';
 
 test.describe('Workflow D: Purchase Order & Stock Replenishment', () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto('/');
-    await page.evaluate(() => {
-      localStorage.clear();
-      sessionStorage.clear();
-    });
-    await page.reload();
-
-    // Authenticate
-    await page.getByLabel(/^Email Address$/i).fill('admin@inventoryiq.com');
-    await page.getByLabel(/^Password$/i).fill('admin');
-    await page.getByRole('button', { name: /Sign In/i }).click();
-    await expect(page.getByRole('heading', { level: 1, name: /Dashboard/i })).toBeVisible();
+    await registerAndSignIn(page);
 
     // Navigate to Purchases
     await page.getByRole('button', { name: /Purchases & POs/i }).first().click();

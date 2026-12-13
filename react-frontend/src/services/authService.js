@@ -2,8 +2,7 @@
  * Production Authentication & Identity Service
  * Integrates Supabase Auth with PostgreSQL Row-Level Security, TOTP MFA,
  * and remote session lifecycle management.
- * Provides client-side PBKDF2 Web Crypto fallback for zero-dependency demo operation.
- * NEVER stores plaintext passwords.
+ * NEVER stores plaintext passwords or seeds default/demo accounts.
  */
 
 import { supabase, isSupabaseConfigured } from './supabaseClient.js';
@@ -12,12 +11,11 @@ import { sessionService } from './sessionService.js';
 import {
   derivePasswordHash,
   verifyPassword,
-  generateDemoToken,
+  generateSessionToken,
   isSessionExpired
 } from '../utils/cryptoAuth.js';
 import { safeGet, safeSet } from '../utils/storageUtils.js';
 import { STORAGE_KEYS, storageService } from './storageService.js';
-import { DEFAULT_USERS } from '../data/seedData.js';
 import { isValidEmail, isValidGSTIN } from '../utils/validators.js';
 
 export function validatePasswordPolicy(password) {
@@ -48,26 +46,18 @@ export class AuthService {
       const users = safeGet(STORAGE_KEYS.USERS, null) || safeGet('iq_v3_users', null);
       if (Array.isArray(users) && users.length > 0) {
         // Sanitize: remove any legacy plaintext password properties from memory/storage
-        const sanitized = users.map(u => {
+        return users.map(u => {
           if (u.password) {
             const { password, ...clean } = u;
             return clean;
           }
           return u;
         });
-        const hasAdmin = sanitized.some(u => u.email && u.email.toLowerCase() === 'admin@inventoryiq.com');
-        if (!hasAdmin) {
-          const merged = [...DEFAULT_USERS, ...sanitized];
-          safeSet(STORAGE_KEYS.USERS, merged);
-          return merged;
-        }
-        return sanitized;
       }
-      safeSet(STORAGE_KEYS.USERS, DEFAULT_USERS);
-      return DEFAULT_USERS;
+      return [];
     } catch (e) {
       console.warn('Failed to retrieve stored users:', e);
-      return DEFAULT_USERS;
+      return [];
     }
   }
 
@@ -106,7 +96,7 @@ export class AuthService {
   }
 
   /**
-   * Main Login Handler: Supabase Auth with TOTP MFA check & Demo Fallback
+   * Main Login Handler: Supabase Auth with TOTP MFA check (Fail Closed in Production)
    */
   async login({ email, password, rememberMe = true }) {
     const cleanEmail = String(email || '').trim().toLowerCase();
@@ -158,10 +148,10 @@ export class AuthService {
         // Fetch user profile and organization membership
         let userProfile = {
           id: supabaseUser.id,
-          name: supabaseUser.user_metadata?.full_name || 'Admin',
+          name: supabaseUser.user_metadata?.full_name || supabaseUser.email?.split('@')[0] || 'User',
           email: supabaseUser.email,
           role: 'owner',
-          organizationName: supabaseUser.user_metadata?.organization_name || 'InventoryIQ Store',
+          organizationName: supabaseUser.user_metadata?.organization_name || '',
           organizationType: supabaseUser.user_metadata?.organization_type || 'Retail Store / Shop',
           gstin: supabaseUser.user_metadata?.gstin || '',
           currency: 'INR',
@@ -207,7 +197,7 @@ export class AuthService {
       }
     }
 
-    // 2. DEMO CLIENT-SIDE MODE (Only allowed in Development / Unit Testing)
+    // 2. LOCAL TEST/DEVELOPMENT MODE (Fail closed in Production)
     if (import.meta.env.PROD) {
       return {
         success: false,
@@ -219,7 +209,7 @@ export class AuthService {
     const matchedUser = allUsers.find(u => u.email && u.email.toLowerCase() === cleanEmail);
 
     if (!matchedUser) {
-      return { success: false, message: 'No registered account found with this email in demo store.' };
+      return { success: false, message: 'No registered account found with this email. Please register first.' };
     }
 
     const isMatch = await verifyPassword(cleanPass, matchedUser);
@@ -232,8 +222,8 @@ export class AuthService {
       name: matchedUser.name,
       email: matchedUser.email,
       role: matchedUser.role || 'owner',
-      organizationName: matchedUser.organizationName || matchedUser.businessName || 'InventoryIQ Store',
-      businessName: matchedUser.businessName || matchedUser.organizationName || 'InventoryIQ Store',
+      organizationName: matchedUser.organizationName || matchedUser.businessName || '',
+      businessName: matchedUser.businessName || matchedUser.organizationName || '',
       organizationType: matchedUser.organizationType || 'Retail Store / Shop',
       gstin: matchedUser.gstin || '',
       phone: matchedUser.phone || '',
@@ -243,10 +233,9 @@ export class AuthService {
 
     const sessionData = {
       user: cleanUser,
-      token: generateDemoToken(),
+      token: generateSessionToken(),
       rememberMe: Boolean(rememberMe),
-      loginTime: new Date().toISOString(),
-      isDemoSession: true
+      loginTime: new Date().toISOString()
     };
 
     this._persistSession(sessionData, rememberMe);
@@ -291,10 +280,10 @@ export class AuthService {
 
     const userProfile = {
       id: user.id,
-      name: user.user_metadata?.full_name || 'Admin',
+      name: user.user_metadata?.full_name || user.email?.split('@')[0] || 'User',
       email: user.email,
       role: 'owner',
-      organizationName: user.user_metadata?.organization_name || 'InventoryIQ Store',
+      organizationName: user.user_metadata?.organization_name || '',
       organizationType: user.user_metadata?.organization_type || 'Retail Store / Shop',
       gstin: user.user_metadata?.gstin || '',
       currency: 'INR',
@@ -387,7 +376,7 @@ export class AuthService {
       }
     }
 
-    // 2. DEMO REGISTRATION (Only allowed in Development / Unit Testing)
+    // 2. LOCAL TEST/DEVELOPMENT REGISTRATION (Fail closed in Production)
     if (import.meta.env.PROD) {
       return {
         success: false,
@@ -398,7 +387,7 @@ export class AuthService {
     const allUsers = this.getStoredUsers();
     const exists = allUsers.some(u => u.email && u.email.toLowerCase() === cleanEmail);
     if (exists) {
-      return { success: false, message: 'An account with this email already exists in demo records. Please sign in.' };
+      return { success: false, message: 'An account with this email already exists. Please sign in.' };
     }
 
     const { hash, salt, iterations } = await derivePasswordHash(cleanPass);
@@ -464,7 +453,7 @@ export class AuthService {
       };
     }
 
-    // Development/Test mock flow: Generic non-enumerating response
+    // Local fallback: Generic non-enumerating response (requires Supabase for actual email delivery)
     return {
       success: true,
       message: 'If an account exists with this email, password reset instructions have been sent.'
@@ -474,7 +463,7 @@ export class AuthService {
   /**
    * Password Reset Completion
    */
-  async resetPassword({ newPassword, confirmPassword, demoResetSession }) {
+  async resetPassword({ newPassword, confirmPassword }) {
     const cleanPass = String(newPassword || '');
     const cleanConfirm = String(confirmPassword || '');
 
@@ -497,39 +486,10 @@ export class AuthService {
       }
     }
 
-    if (!demoResetSession || !demoResetSession.email) {
-      return { success: false, message: 'No active recovery request found. Please initiate password recovery.' };
-    }
-
-    if (Date.now() > demoResetSession.expiresAt) {
-      return { success: false, message: 'This recovery session has expired. Please request a new recovery link.' };
-    }
-
-    const targetEmail = demoResetSession.email.toLowerCase();
-    const allUsers = this.getStoredUsers();
-    const userIndex = allUsers.findIndex(u => u.email && u.email.toLowerCase() === targetEmail);
-    if (userIndex === -1) {
-      return { success: false, message: `Target account "${targetEmail}" was not found.` };
-    }
-
-    const { hash, salt, iterations } = await derivePasswordHash(cleanPass);
-
-    const updatedUsers = allUsers.map((u, i) => {
-      if (i === userIndex) {
-        const { password: _legacyPass, ...rest } = u;
-        return {
-          ...rest,
-          passwordHash: hash,
-          salt,
-          iterations,
-          passwordUpdatedAt: new Date().toISOString()
-        };
-      }
-      return u;
-    });
-
-    this.setStoredUsers(updatedUsers);
-    return { success: true, targetEmail };
+    return {
+      success: false,
+      message: 'Password reset requires an active cloud authentication recovery link from your email.'
+    };
   }
 
   /**
@@ -572,7 +532,7 @@ export class AuthService {
     const currentUserRecord = allUsers.find(u => u.email && u.email.toLowerCase() === user.email.toLowerCase());
 
     if (!currentUserRecord) {
-      return { success: false, message: 'Account not found in demo records.' };
+      return { success: false, message: 'Account not found.' };
     }
 
     const isMatch = await verifyPassword(cleanCurrent, currentUserRecord);

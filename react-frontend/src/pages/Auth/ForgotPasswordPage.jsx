@@ -114,16 +114,6 @@ export const ForgotPasswordPage = () => {
             <div className="mb-4">
               <div className="d-flex justify-content-between align-items-center mb-1">
                 <label className="form-label mb-0" htmlFor="resetEmail">Registered Email *</label>
-                {!import.meta.env.PROD && (
-                  <button
-                    type="button"
-                    className="btn btn-link p-0 text-gold text-decoration-none"
-                    style={{ fontSize: '0.75rem' }}
-                    onClick={handleFillDemo}
-                  >
-                    Use Demo Admin Email
-                  </button>
-                )}
               </div>
               <div className="input-icon-group">
                 <i className="bi bi-envelope input-icon-left"></i>
@@ -133,7 +123,7 @@ export const ForgotPasswordPage = () => {
                   required
                   autoComplete="email"
                   className="form-control-iq"
-                  placeholder="admin@inventoryiq.com"
+                  placeholder="name@company.com"
                   value={email}
                   onChange={(e) => {
                     setEmail(e.target.value);

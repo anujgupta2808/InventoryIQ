@@ -7,7 +7,6 @@ export const SettingsPage = () => {
     setUser,
     updateUserProfile,
     changePassword,
-    resetAllData,
     showToast,
     openConfirm,
     theme,
@@ -31,8 +30,8 @@ export const SettingsPage = () => {
   // Form states
   const [name, setName] = useState(user?.name || '');
   const [email, setEmail] = useState(user?.email || '');
-  const [phone, setPhone] = useState(user?.phone || '+91 98765 43210');
-  const [businessName, setBusinessName] = useState(user?.businessName || user?.organizationName || 'InventoryIQ Retail & Wholesale');
+  const [phone, setPhone] = useState(user?.phone || '');
+  const [businessName, setBusinessName] = useState(user?.businessName || user?.organizationName || '');
   const [organizationType, setOrganizationType] = useState(user?.organizationType || 'Retail Store / Shop');
   const [gstin, setGstin] = useState(user?.gstin || '');
   const [currency, setCurrency] = useState(user?.currency || 'INR');
@@ -236,16 +235,6 @@ export const SettingsPage = () => {
     }
   };
 
-  const handleConfirmReset = () => {
-    openConfirm({
-      title: 'Reset Demo Database',
-      message: 'This will reset all inventory, sales, purchases, suppliers, and audit logs to the initial demo seed state. This action cannot be undone.',
-      confirmText: 'Reset Everything',
-      confirmVariant: 'danger',
-      onConfirm: resetAllData
-    });
-  };
-
   return (
     <div className="settings-page animate-fade-in">
       {/* Header */}
@@ -360,18 +349,18 @@ export const SettingsPage = () => {
                   </div>
                   <div>
                     <div className="d-flex align-items-center gap-2">
-                      <h5 className="text-white fw-bold mb-0">{user?.name || 'Administrator'}</h5>
+                      <h5 className="text-white fw-bold mb-0">{user?.name || 'Account Holder'}</h5>
                       <span className="badge badge-gold px-2 py-0" style={{ fontSize: '0.7rem' }}>
-                        {user?.role || 'Admin'}
+                        {user?.role || 'owner'}
                       </span>
                     </div>
-                    <span className="text-secondary small d-block">{user?.email || 'admin@inventoryiq.com'}</span>
+                    <span className="text-secondary small d-block">{user?.email || ''}</span>
                   </div>
                 </div>
 
                 <div className="text-end">
                   <span className="text-gold small fw-bold d-block text-uppercase">Active Tenant</span>
-                  <span className="text-white small fw-medium">{user?.organizationName || 'InventoryIQ Retail & Wholesale'}</span>
+                  <span className="text-white small fw-medium">{user?.organizationName || user?.businessName || 'My Workspace'}</span>
                 </div>
               </div>
 
@@ -392,7 +381,7 @@ export const SettingsPage = () => {
                         className="form-control settings-input"
                         value={name}
                         onChange={(e) => setName(e.target.value)}
-                        placeholder="e.g. Anuj Gupta"
+                        placeholder="Enter full name"
                       />
                     </div>
                   </div>
@@ -407,7 +396,7 @@ export const SettingsPage = () => {
                         className="form-control settings-input"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
-                        placeholder="admin@example.com"
+                        placeholder="name@company.com"
                       />
                     </div>
                   </div>
@@ -421,7 +410,7 @@ export const SettingsPage = () => {
                         className="form-control settings-input"
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
-                        placeholder="+91 98765 43210"
+                        placeholder="Enter contact phone"
                       />
                     </div>
                   </div>
@@ -445,7 +434,7 @@ export const SettingsPage = () => {
                         className="form-control settings-input"
                         value={businessName}
                         onChange={(e) => setBusinessName(e.target.value)}
-                        placeholder="e.g. InventoryIQ Retail & Wholesale"
+                        placeholder="Enter your business or store name"
                       />
                     </div>
                   </div>
@@ -918,41 +907,18 @@ export const SettingsPage = () => {
                       <small className="text-secondary">Permanently purge all locally stored business records from this browser</small>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    className="btn btn-danger btn-sm px-3"
-                    onClick={() => {
-                      setDeleteConfirmationText('');
-                      setIsClearModalOpen(true);
-                    }}
-                  >
-                    Clear Local Data
-                  </button>
-                </div>
-              </div>
-
-              {/* Demo Reset - Hidden or disabled in production */}
-              {!import.meta.env.PROD ? (
-                <div className="p-3 rounded border border-secondary border-opacity-25" style={{ background: '#121212' }}>
-                  <div className="d-flex justify-content-between align-items-center flex-wrap gap-3">
-                    <div>
-                      <strong className="text-secondary d-block">Development Demo Database Reset</strong>
-                      <small className="text-secondary opacity-75">Resets to factory seed catalog (Development only)</small>
-                    </div>
                     <button
                       type="button"
-                      className="btn btn-secondary-custom btn-sm"
-                      onClick={handleConfirmReset}
+                      className="btn btn-danger btn-sm px-3"
+                      onClick={() => {
+                        setDeleteConfirmationText('');
+                        setIsClearModalOpen(true);
+                      }}
                     >
-                      Reset Demo Data
+                      Clear Local Data
                     </button>
                   </div>
                 </div>
-              ) : (
-                <div className="p-2 rounded bg-secondary-dark border border-secondary border-opacity-25 text-center text-secondary small">
-                  <i className="bi bi-lock-fill me-1"></i> Demo seed restoration is disabled in production to protect commercial store data.
-                </div>
-              )}
             </div>
           )}
         </div>

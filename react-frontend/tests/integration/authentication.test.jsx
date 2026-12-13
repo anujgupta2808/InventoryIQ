@@ -7,10 +7,17 @@ import { App } from '../../src/App';
 import { authService } from '../../src/services/authService';
 
 describe('Integration — Authentication Workflow & Route Guarding', () => {
-  beforeEach(() => {
+  const testEmail = 'owner@testbusiness.com';
+  const testPass = 'InventoryIQ@2026';
+
+  beforeEach(async () => {
     localStorage.clear();
     sessionStorage.clear();
-    authService.logout();
+    await authService.logout();
+  });
+
+  it('starts with zero pre-seeded or demo user accounts', () => {
+    expect(authService.getStoredUsers()).toEqual([]);
   });
 
   it('renders login screen with authentic inputs and clean UI', () => {
@@ -26,11 +33,11 @@ describe('Integration — Authentication Workflow & Route Guarding', () => {
     const emailInput = screen.getByLabelText(/^Email Address$/i);
     const passwordInput = screen.getByLabelText(/^Password$/i);
 
-    fireEvent.change(emailInput, { target: { value: 'admin@inventoryiq.com' } });
-    fireEvent.change(passwordInput, { target: { value: 'admin' } });
+    fireEvent.change(emailInput, { target: { value: testEmail } });
+    fireEvent.change(passwordInput, { target: { value: testPass } });
 
-    expect(emailInput.value).toBe('admin@inventoryiq.com');
-    expect(passwordInput.value).toBe('admin');
+    expect(emailInput.value).toBe(testEmail);
+    expect(passwordInput.value).toBe(testPass);
   });
 
   it('prevents empty form submission and displays validation error', async () => {
@@ -49,13 +56,20 @@ describe('Integration — Authentication Workflow & Route Guarding', () => {
     });
   });
 
-  it('shows error banner when invalid password is provided', async () => {
+  it('shows error banner when invalid password is provided for a registered user', async () => {
+    await authService.register({
+      fullName: 'Store Owner',
+      email: testEmail,
+      password: testPass,
+      organizationName: 'Test Store Ltd'
+    });
+
     renderWithInventory(<LoginPage />);
     const emailInput = screen.getByLabelText(/^Email Address$/i);
     const passwordInput = screen.getByLabelText(/^Password$/i);
 
-    fireEvent.change(emailInput, { target: { value: 'admin@inventoryiq.com' } });
-    fireEvent.change(passwordInput, { target: { value: 'wrongpassword' } });
+    fireEvent.change(emailInput, { target: { value: testEmail } });
+    fireEvent.change(passwordInput, { target: { value: 'WrongPassword@999' } });
 
     const submitBtn = screen.getByRole('button', { name: /Sign In/i });
     fireEvent.click(submitBtn);
@@ -65,7 +79,14 @@ describe('Integration — Authentication Workflow & Route Guarding', () => {
     });
   });
 
-  it('redirects unauthenticated users to login and grants access upon successful sign-in', async () => {
+  it('redirects unauthenticated users to login and grants access after registering and signing in', async () => {
+    await authService.register({
+      fullName: 'Store Owner',
+      email: testEmail,
+      password: testPass,
+      organizationName: 'Test Store Ltd'
+    });
+
     renderWithInventory(<App />);
 
     // Initially unauthenticated -> displays login page
@@ -73,8 +94,8 @@ describe('Integration — Authentication Workflow & Route Guarding', () => {
 
     const emailInput = screen.getByLabelText(/^Email Address$/i);
     const passwordInput = screen.getByLabelText(/^Password$/i);
-    fireEvent.change(emailInput, { target: { value: 'admin@inventoryiq.com' } });
-    fireEvent.change(passwordInput, { target: { value: 'admin' } });
+    fireEvent.change(emailInput, { target: { value: testEmail } });
+    fireEvent.change(passwordInput, { target: { value: testPass } });
 
     const submitBtn = screen.getByRole('button', { name: /Sign In/i });
     fireEvent.click(submitBtn);

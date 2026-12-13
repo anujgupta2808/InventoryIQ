@@ -1,14 +1,4 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import {
-  INITIAL_PRODUCTS,
-  INITIAL_SALES,
-  INITIAL_PURCHASES,
-  INITIAL_SUPPLIERS,
-  INITIAL_SESSIONS,
-  INITIAL_AUDIT_LOGS,
-  DEFAULT_USERS,
-  INITIAL_USER
-} from '../data/seedData';
 
 // Modular Services
 import { storageService } from '../services/storageService';
@@ -50,7 +40,6 @@ export const InventoryProvider = ({ children }) => {
   const [user, setUser] = useState(initialSession ? initialSession.user : null);
   const [prefillEmail, setPrefillEmail] = useState('');
   const [resetTargetEmail, setResetTargetEmail] = useState('');
-  const [demoResetSession, setDemoResetSession] = useState(null);
   const [sessions, setSessions] = useState(() => []);
   const [isProcessingSale, setIsProcessingSale] = useState(false);
   const [isNewDevice, setIsNewDevice] = useState(false);
@@ -77,13 +66,13 @@ export const InventoryProvider = ({ children }) => {
   // CENTRAL DATA COLLECTIONS (IndexedDB Backed)
   // --------------------------------------------------------------------------
   const [categories, setCategories] = useState(() => storageService.getCollection('CATEGORIES', []));
-  const [products, setProducts] = useState(() => storageService.getCollection('PRODUCTS', INITIAL_PRODUCTS));
-  const [sales, setSales] = useState(() => storageService.getCollection('SALES', INITIAL_SALES));
-  const [purchases, setPurchases] = useState(() => storageService.getCollection('PURCHASES', INITIAL_PURCHASES));
-  const [suppliers, setSuppliers] = useState(() => storageService.getCollection('SUPPLIERS', INITIAL_SUPPLIERS));
+  const [products, setProducts] = useState(() => storageService.getCollection('PRODUCTS', []));
+  const [sales, setSales] = useState(() => storageService.getCollection('SALES', []));
+  const [purchases, setPurchases] = useState(() => storageService.getCollection('PURCHASES', []));
+  const [suppliers, setSuppliers] = useState(() => storageService.getCollection('SUPPLIERS', []));
   const [customers, setCustomers] = useState(() => storageService.getCollection('CUSTOMERS', []));
   const [returns, setReturns] = useState(() => storageService.getCollection('RETURNS', []));
-  const [auditLogs, setAuditLogs] = useState(() => storageService.getCollection('AUDIT_LOGS', INITIAL_AUDIT_LOGS));
+  const [auditLogs, setAuditLogs] = useState(() => storageService.getCollection('AUDIT_LOGS', []));
 
   // Initialize IndexedDB for authenticated shop & check new device status
   useEffect(() => {
@@ -235,8 +224,8 @@ export const InventoryProvider = ({ children }) => {
       timestamp: `${dateStr} at ${timeStr}`,
       action,
       details,
-      user: customUser || user?.name || 'Administrator',
-      role: customRole || user?.role || 'Admin',
+      user: customUser || user?.name || 'System',
+      role: customRole || user?.role || 'staff',
       status,
       createdAt: now.toISOString()
     };
@@ -328,23 +317,15 @@ export const InventoryProvider = ({ children }) => {
       return result;
     }
 
-    if (result.session) {
-      setDemoResetSession(result.session);
-      setResetTargetEmail(email.trim().toLowerCase());
-      addAuditLog('Password Reset Requested', `Simulated recovery link initiated for ${email}`);
-      showToast('Recovery Link Generated', 'Demo mode: Password recovery is simulated. No email has been sent.', 'info');
-    } else {
-      addAuditLog('Password Reset Email', `Sent recovery link to ${email}`);
-      showToast('Recovery Email Sent', result.message || 'Please check your email for the reset link.', 'info');
-    }
+    addAuditLog('Password Reset Email', `Sent recovery link to ${email}`);
+    showToast('Recovery Email Sent', result.message || 'Please check your email for the reset link.', 'info');
     return result;
   };
 
   const resetPassword = async ({ newPassword, confirmPassword }) => {
     const result = await authService.resetPassword({
       newPassword,
-      confirmPassword,
-      demoResetSession
+      confirmPassword
     });
 
     if (!result.success) {
@@ -358,7 +339,6 @@ export const InventoryProvider = ({ children }) => {
       setUser(null);
     }
 
-    setDemoResetSession(null);
     setResetTargetEmail('');
     setPrefillEmail(result.targetEmail || '');
     addAuditLog('Password Reset Completed', `Password updated for ${result.targetEmail || 'account'}`);
@@ -397,7 +377,7 @@ export const InventoryProvider = ({ children }) => {
     setIsAuthenticated(false);
     setUser(null);
     setSessions([]);
-    setDemoResetSession(null);
+    setIsNewDevice(false);
     setProducts([]);
     setSales([]);
     setPurchases([]);
@@ -841,35 +821,7 @@ export const InventoryProvider = ({ children }) => {
     }
   };
 
-  const resetAllData = () => {
-    // Section 41: REMOVE OR DISABLE in production
-    if (import.meta.env.PROD) {
-      showToast('Feature Disabled', 'Demo database restoration is disabled in production to protect real commercial data.', 'warning');
-      return;
-    }
-
-    storageService.resetAll({
-      products: INITIAL_PRODUCTS,
-      categories: [],
-      sales: INITIAL_SALES,
-      purchases: INITIAL_PURCHASES,
-      suppliers: INITIAL_SUPPLIERS,
-      auditLogs: INITIAL_AUDIT_LOGS,
-      sessions: INITIAL_SESSIONS
-    });
-
-    setProducts(INITIAL_PRODUCTS);
-    setCategories([]);
-    setSales(INITIAL_SALES);
-    setPurchases(INITIAL_PURCHASES);
-    setSuppliers(INITIAL_SUPPLIERS);
-    setCustomers([]);
-    setAuditLogs(INITIAL_AUDIT_LOGS);
-    setSessions(INITIAL_SESSIONS);
-
-    showToast('Demo Data Restored', 'Pristine demo inventory catalog and records have been restored.', 'success');
-  };
-
+  // Live Metrics
   // --------------------------------------------------------------------------
   // LIVE COMPUTED KPIS (analyticsService)
   // --------------------------------------------------------------------------
@@ -938,8 +890,6 @@ export const InventoryProvider = ({ children }) => {
     getStoredSession: () => authService.getStoredSession(),
     prefillEmail,
     setPrefillEmail,
-    demoResetSession,
-    setDemoResetSession,
     login,
     verifyLoginMFA,
     register,
@@ -985,7 +935,6 @@ export const InventoryProvider = ({ children }) => {
     clearLocalData,
     getLastBackupInfo: () => backupService.getLastBackupInfo(currentShopId),
     checkDatabaseHealth: () => checkDatabaseHealth(currentShopId),
-    resetAllData,
 
     // Live Metrics
     stats,

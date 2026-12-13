@@ -78,9 +78,9 @@ export default function ProductQRModal({ isOpen, onClose, product }) {
 
   return (
     <div className="iq-modal-backdrop" onClick={onClose}>
-      <div 
-        className="iq-modal-container p-4" 
-        onClick={e => e.stopPropagation()} 
+      <div
+        className="iq-modal-container p-4"
+        onClick={e => e.stopPropagation()}
         style={{ maxWidth: 460, width: '90%' }}
       >
         {/* Header */}
@@ -114,17 +114,17 @@ export default function ProductQRModal({ isOpen, onClose, product }) {
 
         {/* Action Buttons */}
         <div className="d-flex gap-2">
-          <button 
-            type="button" 
-            className="btn btn-outline-secondary flex-fill" 
+          <button
+            type="button"
+            className="btn btn-outline-secondary flex-fill"
             onClick={handleDownload}
             disabled={!qrDataUrl}
           >
             <i className="bi bi-download me-1"></i> Download PNG
           </button>
-          <button 
-            type="button" 
-            className="btn btn-gold flex-fill" 
+          <button
+            type="button"
+            className="btn btn-gold flex-fill"
             onClick={handlePrint}
             disabled={!qrDataUrl}
           >

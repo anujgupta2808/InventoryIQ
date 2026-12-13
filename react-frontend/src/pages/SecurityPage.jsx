@@ -58,32 +58,22 @@ export const SecurityPage = () => {
   // --------------------------------------------------------------------------
   // TEAM & ROLES (RBAC) STATE
   // --------------------------------------------------------------------------
-  const [teamMembers, setTeamMembers] = useState(() => [
-    {
-      id: user?.id || 'usr-1',
-      name: user?.name || 'Anuj Gupta',
-      email: user?.email || 'admin@inventoryiq.com',
-      role: user?.role || 'owner',
-      status: 'Active',
-      joinedAt: 'Nov 2026'
-    },
-    {
-      id: 'usr-2',
-      name: 'Priya Sharma',
-      email: 'priya.finance@inventoryiq.com',
-      role: 'admin',
-      status: 'Active',
-      joinedAt: 'Nov 2026'
-    },
-    {
-      id: 'usr-3',
-      name: 'Rahul Verma',
-      email: 'rahul.store@inventoryiq.com',
-      role: 'staff',
-      status: 'Active',
-      joinedAt: 'Nov 2026'
-    }
-  ]);
+  const [teamMembers, setTeamMembers] = useState(() => {
+    if (!user) return [];
+    const joinedDate = user.createdAt
+      ? new Date(user.createdAt).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
+      : 'Active';
+    return [
+      {
+        id: user.id || 'owner-1',
+        name: user.name || 'Account Holder',
+        email: user.email || '',
+        role: user.role || 'owner',
+        status: 'Active',
+        joinedAt: joinedDate
+      }
+    ];
+  });
 
   // Load team members from local IndexedDB settings
   useEffect(() => {
@@ -148,28 +138,10 @@ export const SecurityPage = () => {
   // 2FA HANDLERS
   // --------------------------------------------------------------------------
   const handleStartEnrollTOTP = async () => {
-    if (!isSupabaseConfigured()) {
-      // In standalone demo mode, explain dual-mode and demonstrate setup
-      const simulatedRecoveryCodes = mfaService.generateRecoveryCodes();
-      setEnrollModal({
-        isOpen: true,
-        step: 'qr',
-        factorId: 'demo-totp-factor',
-        secret: 'JBSWY3DPEHPK3PXP',
-        uri: 'otpauth://totp/InventoryIQ:admin@inventoryiq.com?secret=JBSWY3DPEHPK3PXP&issuer=InventoryIQ',
-        qrCodeUrl: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="220" height="220" viewBox="0 0 220 220"><rect width="220" height="220" fill="%23FFFFFF"/><text x="110" y="100" text-anchor="middle" font-size="14" fill="%23000">TOTP Authenticator</text><text x="110" y="125" text-anchor="middle" font-size="12" fill="%23777">Scan with Google Auth</text></svg>',
-        verifyCode: '',
-        recoveryCodes: simulatedRecoveryCodes,
-        isSubmitting: false,
-        error: ''
-      });
-      return;
-    }
-
     try {
       const res = await mfaService.enrollTOTP('InventoryIQ Authenticator');
       if (!res.success) {
-        showToast('2FA Setup Error', res.message, 'danger');
+        showToast('2FA Setup Unavailable', res.message || 'Cloud authentication must be configured for TOTP 2FA.', 'warning');
         return;
       }
 
@@ -181,7 +153,7 @@ export const SecurityPage = () => {
         uri: res.uri,
         qrCodeUrl: res.qrCodeUrl,
         verifyCode: '',
-        recoveryCodes: res.recoveryCodes,
+        recoveryCodes: res.recoveryCodes || [],
         isSubmitting: false,
         error: ''
       });
@@ -200,22 +172,6 @@ export const SecurityPage = () => {
 
     setEnrollModal(prev => ({ ...prev, isSubmitting: true, error: '' }));
 
-    if (!isSupabaseConfigured()) {
-      // Demo mode verification simulation
-      setTimeout(() => {
-        setMfaStatus({
-          isLoading: false,
-          isEnrolled: true,
-          factors: [{ id: 'demo-totp-factor', factorType: 'totp', friendlyName: 'InventoryIQ Authenticator', status: 'verified' }],
-          level: 'aal2'
-        });
-        setEnrollModal(prev => ({ ...prev, isSubmitting: false, step: 'recovery' }));
-        showToast('2FA Activated', 'Two-factor authenticator enrollment verified successfully!', 'success');
-        addAuditLog('2FA Activated', 'Enrolled and verified TOTP Authenticator');
-      }, 600);
-      return;
-    }
-
     const res = await mfaService.verifyChallenge({
       factorId: enrollModal.factorId,
       code
@@ -230,8 +186,9 @@ export const SecurityPage = () => {
       return;
     }
 
-    // Save recovery codes hash
-    await mfaService.saveRecoveryCodes(user.id, enrollModal.recoveryCodes);
+    if (typeof mfaService.saveRecoveryCodes === 'function' && user?.id) {
+      await mfaService.saveRecoveryCodes(user.id, enrollModal.recoveryCodes);
+    }
 
     setMfaStatus(prev => ({
       ...prev,
@@ -256,23 +213,18 @@ export const SecurityPage = () => {
       confirmText: 'Disable 2FA',
       confirmVariant: 'danger',
       onConfirm: async () => {
-        if (!isSupabaseConfigured()) {
-          setMfaStatus({ isLoading: false, isEnrolled: false, factors: [], level: 'aal1' });
-          showToast('2FA Disabled', 'Two-Factor Authentication has been removed.', 'warning');
-          addAuditLog('2FA Disabled', 'User removed TOTP factor from account');
+        const factor = mfaStatus.factors[0];
+        if (!factor) {
+          showToast('Error', 'No active authenticator factor found.', 'danger');
           return;
         }
-
-        const factor = mfaStatus.factors[0];
-        if (factor) {
-          const res = await mfaService.unenrollFactor(factor.id);
-          if (res.success) {
-            setMfaStatus({ isLoading: false, isEnrolled: false, factors: [], level: 'aal1' });
-            showToast('2FA Disabled', 'Two-Factor Authentication has been removed from this account.', 'warning');
-            addAuditLog('2FA Disabled', `Unenrolled factor ${factor.id}`);
-          } else {
-            showToast('Error', res.message || 'Failed to unenroll 2FA factor', 'danger');
-          }
+        const res = await mfaService.unenrollTOTP(factor.id);
+        if (res.success) {
+          setMfaStatus({ isLoading: false, isEnrolled: false, factors: [], level: 'aal1' });
+          showToast('2FA Disabled', 'Two-Factor Authentication has been removed from this account.', 'warning');
+          addAuditLog('2FA Disabled', `Unenrolled factor ${factor.id}`);
+        } else {
+          showToast('Error', res.message || 'Failed to unenroll 2FA factor', 'danger');
         }
       }
     });
@@ -1095,7 +1047,7 @@ export const SecurityPage = () => {
                     type="text"
                     required
                     className="form-control form-control-iq"
-                    placeholder="e.g. Rahul Sharma"
+                    placeholder="Enter member full name"
                     value={inviteData.name}
                     onChange={(e) => setInviteData({ ...inviteData, name: e.target.value })}
                   />

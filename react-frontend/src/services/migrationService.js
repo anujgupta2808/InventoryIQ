@@ -1,8 +1,8 @@
 /**
- * Controlled Demo Data Migration Utility
- * Allows users to inspect and migrate local demo inventory, sales, and purchase records
- * into production Supabase PostgreSQL under their authenticated organization.
- * Strictly excludes passwords, mock tokens, and fake sessions.
+ * Legacy Local Data Migration Utility
+ * Allows users to inspect and migrate local IndexedDB inventory, sales, and purchase records
+ * into cloud storage under their authenticated organization if needed.
+ * Strictly excludes passwords and session tokens.
  */
 
 import { supabase, isSupabaseConfigured } from './supabaseClient.js';
@@ -12,7 +12,7 @@ export class MigrationService {
   /**
    * Inspect existing local storage for valid business records
    */
-  inspectDemoData() {
+  inspectLocalData() {
     const products = storageService.getCollection('PRODUCTS', []);
     const categories = storageService.getCollection('CATEGORIES', []);
     const sales = storageService.getCollection('SALES', []);
@@ -178,9 +178,9 @@ export class MigrationService {
   }
 
   /**
-   * Safely wipe demo records after verified migration
+   * Safely wipe local records after verified migration
    */
-  purgeDemoData() {
+  purgeLocalData() {
     storageService.removeCollection('PRODUCTS');
     storageService.removeCollection('SALES');
     storageService.removeCollection('PURCHASES');

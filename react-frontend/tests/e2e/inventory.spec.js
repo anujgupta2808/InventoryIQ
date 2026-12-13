@@ -1,20 +1,9 @@
 import { test, expect } from '@playwright/test';
+import { registerAndSignIn } from './authHelper';
 
 test.describe('Workflow B: Inventory Management Catalog & CRUD', () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto('/');
-    // Clear storage to ensure pristine demo state
-    await page.evaluate(() => {
-      localStorage.clear();
-      sessionStorage.clear();
-    });
-    await page.reload();
-
-    // Authenticate
-    await page.getByLabel(/^Email Address$/i).fill('admin@inventoryiq.com');
-    await page.getByLabel(/^Password$/i).fill('admin');
-    await page.getByRole('button', { name: /Sign In/i }).click();
-    await expect(page.getByRole('heading', { level: 1, name: /Dashboard/i })).toBeVisible();
+    await registerAndSignIn(page);
 
     // Navigate to Inventory
     await page.getByRole('button', { name: /Inventory/i }).first().click();
@@ -59,7 +48,7 @@ test.describe('Workflow B: Inventory Management Catalog & CRUD', () => {
     // 6. Delete Product
     await page.locator('button[title="Delete Product"]').first().click();
     await expect(page.getByText(/Are you sure you want to permanently delete/i)).toBeVisible();
-    await page.getByRole('button', { name: 'Delete Product' }).click();
+    await page.locator('button.btn-danger', { hasText: 'Delete Product' }).click();
 
     // Verify product is gone
     await expect(page.getByText('E2E Premium Widget', { exact: true })).not.toBeVisible();
