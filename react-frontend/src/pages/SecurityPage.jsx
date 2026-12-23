@@ -5,6 +5,7 @@ import { mfaService } from '../services/mfaService';
 import { isSupabaseConfigured } from '../services/supabaseClient';
 import { settingsRepository } from '../repositories/settingsRepository';
 import { authService } from '../services/authService';
+import { DeleteAccountModal } from '../components/DeleteAccountModal';
 
 export const SecurityPage = () => {
   const {
@@ -107,6 +108,7 @@ export const SecurityPage = () => {
   const [inviteData, setInviteData] = useState({ name: '', email: '', role: 'staff' });
   const [latestInvite, setLatestInvite] = useState(null);
   const [isInviting, setIsInviting] = useState(false);
+  const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
 
   // --------------------------------------------------------------------------
   // AUDIT LOG FILTER
@@ -993,6 +995,34 @@ export const SecurityPage = () => {
           </table>
         </div>
       </div>
+
+      {/* SECTION E: Permanent Account Deletion */}
+      <div className="card-custom p-4 mt-4 border border-danger border-opacity-50" style={{ background: 'rgba(239, 68, 68, 0.05)' }}>
+        <div className="d-flex flex-wrap align-items-center justify-content-between gap-3">
+          <div>
+            <h5 className="text-danger fw-bold mb-1 d-flex align-items-center gap-2">
+              <i className="bi bi-exclamation-octagon-fill"></i>
+              <span>Delete Account</span>
+            </h5>
+            <small className="text-secondary">
+              Permanently erase your account and remove all associated details from the database.
+            </small>
+          </div>
+          <button
+            type="button"
+            className="btn btn-danger btn-sm fw-semibold px-3 py-2"
+            onClick={() => setDeleteAccountOpen(true)}
+          >
+            <i className="bi bi-trash3-fill me-1"></i>
+            <span>Delete Account</span>
+          </button>
+        </div>
+      </div>
+
+      <DeleteAccountModal
+        isOpen={deleteAccountOpen}
+        onClose={() => setDeleteAccountOpen(false)}
+      />
 
       {/* -------------------------------------------------------------------- */}
       {/* 2FA ENROLLMENT MODAL (QR CODE + VERIFY + RECOVERY CODES)              */}

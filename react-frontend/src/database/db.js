@@ -384,6 +384,44 @@ export async function clearAllStoresData(shopId) {
 }
 
 /**
+ * Permanently deletes the entire local IndexedDB database and backup metadata for a shop.
+ */
+export async function deleteShopDatabase(shopId) {
+  const dbName = getShopDbName(shopId);
+
+  try {
+    await clearAllStoresData(shopId);
+  } catch (_) {
+    // Database may not be initialized yet; continue to deleteDatabase
+  }
+
+  closeShopDatabase(shopId);
+
+  if (typeof localStorage !== 'undefined') {
+    try {
+      localStorage.removeItem(`iq_last_backup_${shopId}`);
+    } catch (_) {
+      // Ignore storage restrictions
+    }
+  }
+
+  if (typeof indexedDB === 'undefined') {
+    return true;
+  }
+
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.deleteDatabase(dbName);
+      req.onsuccess = () => resolve(true);
+      req.onerror = () => resolve(false);
+      req.onblocked = () => resolve(true);
+    } catch (_) {
+      resolve(false);
+    }
+  });
+}
+
+/**
  * Health diagnostic check for the shop's local database.
  */
 export async function checkDatabaseHealth(shopId) {

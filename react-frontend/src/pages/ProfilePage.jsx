@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
 import { useInventory } from '../context/InventoryContext';
+import { DeleteAccountModal } from '../components/DeleteAccountModal';
 
 export const ProfilePage = () => {
   const { user, setUser, showToast, updateUserProfile, changePassword } = useInventory();
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
 
   const [name, setName] = useState(user?.name || '');
   const [email, setEmail] = useState(user?.email || '');
@@ -166,7 +168,7 @@ export const ProfilePage = () => {
           </div>
 
           {/* Change Password */}
-          <div className="card-custom p-4">
+          <div className="card-custom p-4 mb-4">
             <h5 className="text-white fw-bold mb-3 pb-2 border-bottom border-secondary">Change Password</h5>
             <form onSubmit={handleChangePassword}>
               <div className="row g-3">
@@ -225,8 +227,36 @@ export const ProfilePage = () => {
               </div>
             </form>
           </div>
+
+          {/* Danger Zone: Delete Account */}
+          <div className="card-custom p-4 border border-danger border-opacity-50" style={{ background: 'rgba(239, 68, 68, 0.05)' }}>
+            <div className="d-flex flex-wrap align-items-center justify-content-between gap-3">
+              <div>
+                <h5 className="text-danger fw-bold mb-1 d-flex align-items-center gap-2">
+                  <i className="bi bi-exclamation-triangle-fill"></i>
+                  <span>Danger Zone — Delete Account</span>
+                </h5>
+                <p className="text-secondary small mb-0">
+                  Permanently delete your user account and remove your associated details from the database.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-danger btn-sm fw-semibold px-3 py-2"
+                onClick={() => setDeleteModalOpen(true)}
+              >
+                <i className="bi bi-trash3-fill me-1"></i>
+                Delete Account
+              </button>
+            </div>
+          </div>
         </div>
       </div>
+
+      <DeleteAccountModal
+        isOpen={deleteModalOpen}
+        onClose={() => setDeleteModalOpen(false)}
+      />
     </div>
   );
 };

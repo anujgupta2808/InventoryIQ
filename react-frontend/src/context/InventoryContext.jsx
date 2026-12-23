@@ -16,7 +16,7 @@ import { exportService } from '../services/exportService';
 import { importService } from '../services/importService';
 import { backupService } from '../services/backupService';
 import { syncChannel } from '../services/syncChannel';
-import { checkDatabaseHealth } from '../database/db';
+import { checkDatabaseHealth, deleteShopDatabase } from '../database/db';
 import { licenseService } from '../services/licenseService';
 import { returnService } from '../services/returnService';
 import { settingsRepository } from '../repositories/settingsRepository';
@@ -510,6 +510,58 @@ export const InventoryProvider = ({ children }) => {
     setAuditLogs([]);
     setCurrentPage('login');
     showToast('Signed Out', 'You have been safely signed out.', 'info');
+  };
+
+  const deleteAccount = async ({ confirmationText }) => {
+    const activeShopId = currentShopId;
+    const activeUserEmail = String(user?.email || '').toLowerCase();
+
+    const result = await authService.deleteAccount({
+      user,
+      shopId: activeShopId,
+      confirmationText
+    });
+
+    if (!result.success) {
+      showToast('Deletion Failed', result.message || 'Unable to delete account.', 'danger');
+      return result;
+    }
+
+    if (result.deletedOwnerWorkspace && activeShopId) {
+      await deleteShopDatabase(activeShopId);
+    } else if (activeShopId && activeUserEmail) {
+      try {
+        const existingTeam = await settingsRepository.get(activeShopId, 'iq_team_members');
+        if (Array.isArray(existingTeam)) {
+          const filteredTeam = existingTeam.filter(
+            m => String(m.email || '').toLowerCase() !== activeUserEmail
+          );
+          await settingsRepository.set(activeShopId, 'iq_team_members', filteredTeam);
+        }
+      } catch (e) {
+        console.warn('Team cleanup notice during member deletion:', e);
+      }
+    }
+
+    setUsers(authService.getStoredUsers());
+    setIsAuthenticated(false);
+    setUser(null);
+    setSessions([]);
+    setIsNewDevice(false);
+    setPrefillEmail('');
+    setProducts([]);
+    setSales([]);
+    setPurchases([]);
+    setCustomers([]);
+    setSuppliers([]);
+    setCategories([]);
+    setReturns([]);
+    setAuditLogs([]);
+    setCurrentPage('login');
+
+    syncChannel.broadcast('ACCOUNT_DELETED', { shopId: activeShopId });
+    showToast('Account Deleted', 'Your account and associated database records have been permanently deleted.', 'warning');
+    return result;
   };
 
   const revokeSession = async (id) => {
@@ -1019,6 +1071,7 @@ export const InventoryProvider = ({ children }) => {
     register,
     inviteMember,
     logout,
+    deleteAccount,
     resetTargetEmail,
     setResetTargetEmail,
     requestPasswordReset,

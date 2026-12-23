@@ -955,6 +955,85 @@ export class AuthService {
     }
   }
 
+  /**
+   * Permanently deletes the signed-in user's account and database details.
+   */
+  async deleteAccount({ user, shopId, confirmationText }) {
+    if (!user || !user.email) {
+      return { success: false, message: 'No authenticated user account found.' };
+    }
+    if (String(confirmationText || '').trim() !== 'DELETE') {
+      return { success: false, message: 'Please type "DELETE" in all caps to confirm account deletion.' };
+    }
+
+    const cleanEmail = String(user.email).trim().toLowerCase();
+    const userRole = String(user.role || 'owner').trim().toLowerCase();
+    const targetOrgId = user.organizationId || shopId;
+
+    if (isSupabaseConfigured()) {
+      try {
+        const { data, error } = await supabase.functions.invoke('delete-account', {
+          body: { confirmation: 'DELETE' }
+        });
+
+        if (error || !data?.success) {
+          return {
+            success: false,
+            message: data?.error || error?.message || 'Unable to delete cloud account from Supabase. Please try again.'
+          };
+        }
+      } catch (err) {
+        return {
+          success: false,
+          message: err.message || 'Cloud account deletion failed.'
+        };
+      }
+    } else if (import.meta.env.PROD) {
+      return {
+        success: false,
+        message: 'Account deletion unavailable: Production Supabase database connection is not configured.'
+      };
+    }
+
+    // Remove local user credentials & pending invitations associated with this account
+    try {
+      const remainingUsers = this.getStoredUsers().filter(
+        u => String(u.id) !== String(user.id) && String(u.email || '').toLowerCase() !== cleanEmail
+      );
+      this.setStoredUsers(remainingUsers);
+
+      const remainingInvites = this.getStoredInvitations().filter(inv => {
+        if (userRole === 'owner' && targetOrgId && String(inv.organizationId) === String(targetOrgId)) {
+          return false;
+        }
+        return String(inv.email || '').toLowerCase() !== cleanEmail;
+      });
+      this.setStoredInvitations(remainingInvites);
+    } catch (cleanupErr) {
+      console.warn('Local credential cleanup notice:', cleanupErr);
+    }
+
+    // Clear active session & Supabase auth token from browser storage
+    try {
+      if (isSupabaseConfigured()) {
+        await supabase.auth.signOut().catch(() => {});
+      }
+      localStorage.removeItem(this.sessionStorageKey);
+      localStorage.removeItem(this.legacySessionKey);
+      localStorage.removeItem('iq_sb_auth_token');
+      sessionStorage.removeItem(this.sessionStorageKey);
+      sessionStorage.removeItem(this.legacySessionKey);
+      storageService.clearMemoryCache();
+    } catch (e) {
+      console.warn('Session cleanup error during account deletion:', e);
+    }
+
+    return {
+      success: true,
+      deletedOwnerWorkspace: userRole === 'owner'
+    };
+  }
+
   // Session Management Delegators
   async getSessions(user) {
     return await sessionService.getActiveSessions(user);
