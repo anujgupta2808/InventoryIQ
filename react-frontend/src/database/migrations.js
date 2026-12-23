@@ -14,6 +14,17 @@ export class MigrationEngine {
     if (!db || typeof window === 'undefined') return { migrated: false };
 
     try {
+      // Purge stale legacy localStorage audit logs so old dev logs never leak into fresh shops
+      try {
+        window.localStorage.removeItem('iq_v4_auditLogs');
+        window.localStorage.removeItem('iq_v3_auditLogs');
+      } catch (_) {}
+
+      const migrationFlagKey = `iq_legacy_migrated_${shopId}`;
+      if (!shopId || shopId === 'default_shop' || window.localStorage.getItem(migrationFlagKey) === 'true') {
+        return { migrated: false };
+      }
+
       // Check if products store already has data
       const count = await new Promise((resolve, reject) => {
         const tx = db.transaction([STORES.PRODUCTS], 'readonly');
@@ -24,11 +35,11 @@ export class MigrationEngine {
       });
 
       if (count > 0) {
-        // Already populated, skip migration
+        window.localStorage.setItem(migrationFlagKey, 'true');
         return { migrated: false, count };
       }
 
-      // Check legacy localStorage keys
+      // Check legacy localStorage keys (strictly excluding auditLogs so sessions remain isolated)
       const legacyKeyMap = {
         [STORES.PRODUCTS]: ['iq_v4_products', 'iq_v3_products'],
         [STORES.CATEGORIES]: ['iq_v4_categories', 'iq_v3_categories'],
@@ -37,8 +48,7 @@ export class MigrationEngine {
         [STORES.CUSTOMERS]: ['iq_v4_customers', 'iq_v3_customers'],
         [STORES.SUPPLIERS]: ['iq_v4_suppliers', 'iq_v3_suppliers'],
         [STORES.PAYMENTS]: ['iq_v4_payments'],
-        [STORES.STOCK_MOVEMENTS]: ['iq_v4_stockMovements'],
-        [STORES.AUDIT_LOGS]: ['iq_v4_auditLogs', 'iq_v3_auditLogs']
+        [STORES.STOCK_MOVEMENTS]: ['iq_v4_stockMovements']
       };
 
       const extractedData = {};
@@ -63,6 +73,7 @@ export class MigrationEngine {
       }
 
       if (totalRecords === 0) {
+        window.localStorage.setItem(migrationFlagKey, 'true');
         return { migrated: false, totalRecords: 0 };
       }
 
@@ -88,6 +99,7 @@ export class MigrationEngine {
         }
       });
 
+      window.localStorage.setItem(migrationFlagKey, 'true');
       console.info(`[InventoryIQ] Successfully migrated ${totalRecords} legacy records into IndexedDB for shop "${shopId}".`);
       return { migrated: true, totalRecords };
     } catch (err) {

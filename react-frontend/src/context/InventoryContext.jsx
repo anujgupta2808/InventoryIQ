@@ -44,7 +44,9 @@ export const InventoryProvider = ({ children }) => {
   const [isProcessingSale, setIsProcessingSale] = useState(false);
   const [isNewDevice, setIsNewDevice] = useState(false);
 
-  const currentShopId = user?.organizationId || user?.shopId || 'default_shop';
+  const currentShopId = user
+    ? (user.organizationId || user.shopId || (user.id ? `shop_${user.id}` : 'default_shop'))
+    : 'default_shop';
   const licenseStatus = licenseService.getLicenseStatus(user);
 
   // Fetch real sessions on mount and when authenticated user changes
@@ -74,10 +76,17 @@ export const InventoryProvider = ({ children }) => {
   const [returns, setReturns] = useState(() => storageService.getCollection('RETURNS', []));
   const [auditLogs, setAuditLogs] = useState(() => storageService.getCollection('AUDIT_LOGS', []));
 
-  // Initialize IndexedDB for authenticated shop & check new device status
+  // Initialize IndexedDB ONLY for authenticated shop & check new device status
   useEffect(() => {
     let isMounted = true;
-    const shopId = user?.organizationId || user?.shopId || 'default_shop';
+    if (!isAuthenticated || !user) {
+      return;
+    }
+
+    const shopId = user.organizationId || user.shopId || (user.id ? `shop_${user.id}` : 'default_shop');
+    if (storageService.initialized && storageService.activeShopId === shopId) {
+      return;
+    }
 
     storageService.initShop(shopId).then(() => {
       if (isMounted) {
@@ -88,7 +97,8 @@ export const InventoryProvider = ({ children }) => {
         const loadedCustomers = customerService.getAll();
         const loadedReturns = returnService.getAll();
         const loadedCats = storageService.getCollection('CATEGORIES', []);
-        const loadedAudit = storageService.getCollection('AUDIT_LOGS', []);
+        const loadedAudit = [...storageService.getCollection('AUDIT_LOGS', [])]
+          .sort((a, b) => new Date(b.createdAt || b.timestamp || 0) - new Date(a.createdAt || a.timestamp || 0));
 
         setProducts(loadedProds);
         setSales(loadedSales);
@@ -214,13 +224,17 @@ export const InventoryProvider = ({ children }) => {
     setConfirmModal(prev => ({ ...prev, isOpen: false }));
   }, []);
 
-  // Audit Logger
+  // Audit Logger (strictly scoped and persisted to active authenticated shop)
   const addAuditLog = useCallback((action, details = '', status = 'Success', customUser = null, customRole = null) => {
     const now = new Date();
     const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const dateStr = now.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
+    const logId = (typeof crypto !== 'undefined' && crypto.randomUUID)
+      ? `AUD_${crypto.randomUUID()}`
+      : `AUD_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+
     const newLog = {
-      id: Date.now() + Math.floor(Math.random() * 100),
+      id: logId,
       timestamp: `${dateStr} at ${timeStr}`,
       action,
       details,
@@ -229,7 +243,11 @@ export const InventoryProvider = ({ children }) => {
       status,
       createdAt: now.toISOString()
     };
-    setAuditLogs(prev => [newLog, ...prev]);
+
+    if (user || customUser) {
+      storageService.insertItem('AUDIT_LOGS', newLog);
+    }
+    setAuditLogs(prev => [newLog, ...prev.filter(item => String(item.id) !== String(newLog.id))]);
   }, [user]);
 
   // --------------------------------------------------------------------------
@@ -248,6 +266,9 @@ export const InventoryProvider = ({ children }) => {
       return result;
     }
 
+    const targetShopId = result.user.organizationId || result.user.shopId || (result.user.id ? `shop_${result.user.id}` : 'default_shop');
+    await storageService.initShop(targetShopId);
+
     setUser(result.user);
     setIsAuthenticated(true);
     setPrefillEmail('');
@@ -260,8 +281,11 @@ export const InventoryProvider = ({ children }) => {
       console.warn('Session retrieval notice:', e);
     }
 
+    const existingLogs = [...storageService.getCollection('AUDIT_LOGS', [])]
+      .sort((a, b) => new Date(b.createdAt || b.timestamp || 0) - new Date(a.createdAt || a.timestamp || 0));
+    setAuditLogs(existingLogs);
     addAuditLog('User Login', `User ${result.user.name} signed in successfully`, 'Success', result.user.name, result.user.role);
-    showToast('Welcome Back!', `Logged in as ${result.user.name} (${result.user.role || 'Admin'}).`);
+    showToast('Welcome Back!', `Logged in as ${result.user.name} (${result.user.role || 'owner'}).`);
     return result;
   };
 
@@ -272,6 +296,9 @@ export const InventoryProvider = ({ children }) => {
       return result;
     }
 
+    const targetShopId = result.user.organizationId || result.user.shopId || (result.user.id ? `shop_${result.user.id}` : 'default_shop');
+    await storageService.initShop(targetShopId);
+
     setUser(result.user);
     setIsAuthenticated(true);
     setPrefillEmail('');
@@ -284,6 +311,9 @@ export const InventoryProvider = ({ children }) => {
       console.warn('Session retrieval notice:', e);
     }
 
+    const existingLogs = [...storageService.getCollection('AUDIT_LOGS', [])]
+      .sort((a, b) => new Date(b.createdAt || b.timestamp || 0) - new Date(a.createdAt || a.timestamp || 0));
+    setAuditLogs(existingLogs);
     addAuditLog('MFA Verification', `User ${result.user.name} successfully verified 2FA TOTP challenge`, 'Success', result.user.name, result.user.role);
     showToast('Identity Verified', `Welcome back, ${result.user.name}!`);
     return result;
@@ -297,7 +327,6 @@ export const InventoryProvider = ({ children }) => {
     }
 
     setUsers(authService.getStoredUsers());
-    addAuditLog('User Registered', `New tenant registered: ${result.user.name} (${result.user.email}) - PBKDF2 hashed`, 'Success', result.user.name, result.user.role);
 
     if (result.requiresEmailConfirmation) {
       showToast('Confirmation Required', 'Account created! Please check your email to confirm registration before logging in.', 'info');
@@ -384,6 +413,8 @@ export const InventoryProvider = ({ children }) => {
     setCustomers([]);
     setSuppliers([]);
     setCategories([]);
+    setReturns([]);
+    setAuditLogs([]);
     setCurrentPage('login');
     showToast('Signed Out', 'You have been safely signed out.', 'info');
   };

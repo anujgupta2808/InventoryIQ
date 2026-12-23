@@ -148,6 +148,7 @@ export class AuthService {
         // Fetch user profile and organization membership
         let userProfile = {
           id: supabaseUser.id,
+          organizationId: `shop_${supabaseUser.id}`,
           name: supabaseUser.user_metadata?.full_name || supabaseUser.email?.split('@')[0] || 'User',
           email: supabaseUser.email,
           role: 'owner',
@@ -219,6 +220,7 @@ export class AuthService {
 
     const cleanUser = {
       id: matchedUser.id,
+      organizationId: matchedUser.organizationId || `shop_${matchedUser.id}`,
       name: matchedUser.name,
       email: matchedUser.email,
       role: matchedUser.role || 'owner',
@@ -280,6 +282,7 @@ export class AuthService {
 
     const userProfile = {
       id: user.id,
+      organizationId: `shop_${user.id}`,
       name: user.user_metadata?.full_name || user.email?.split('@')[0] || 'User',
       email: user.email,
       role: 'owner',
@@ -392,8 +395,13 @@ export class AuthService {
 
     const { hash, salt, iterations } = await derivePasswordHash(cleanPass);
 
+    const orgId = (typeof crypto !== 'undefined' && crypto.randomUUID)
+      ? `org_${crypto.randomUUID()}`
+      : `org_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+
     const newUser = {
       id: Date.now(),
+      organizationId: orgId,
       name: cleanName,
       email: cleanEmail,
       passwordHash: hash,

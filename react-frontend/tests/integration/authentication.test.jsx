@@ -106,4 +106,48 @@ describe('Integration — Authentication Workflow & Route Guarding', () => {
       expect(screen.getByText(/Here's your business overview/i)).toBeInTheDocument();
     });
   });
+
+  it('shows only the current user login event on first sign-in without inheriting legacy localStorage audit logs', async () => {
+    // Simulate stale legacy localStorage audit logs present on the browser before first login
+    localStorage.setItem('iq_v4_auditLogs', JSON.stringify([
+      {
+        id: 'legacy-1',
+        action: 'User Login',
+        user: 'Legacy Admin',
+        role: 'owner',
+        timestamp: '18 Nov 2026 at 06:16 pm',
+        details: 'Legacy entry that should never appear in new shop',
+        status: 'Success'
+      }
+    ]));
+
+    await authService.register({
+      fullName: 'First Time User',
+      email: 'fresh@newshop.com',
+      password: testPass,
+      organizationName: 'Fresh Shop'
+    });
+
+    renderWithInventory(<App />);
+
+    fireEvent.change(screen.getByLabelText(/^Email Address$/i), { target: { value: 'fresh@newshop.com' } });
+    fireEvent.change(screen.getByLabelText(/^Password$/i), { target: { value: testPass } });
+    fireEvent.click(screen.getByRole('button', { name: /Sign In/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 1, name: /Dashboard/i })).toBeInTheDocument();
+    });
+
+    // Navigate to Security page and verify Security Activity Ledger
+    fireEvent.click(screen.getAllByRole('button', { name: /Security/i })[0]);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Security Activity Ledger/i)).toBeInTheDocument();
+    });
+
+    // Legacy 18 Nov 2026 log must NOT exist; only fresh User Login log for First Time User should appear
+    expect(screen.queryByText(/Legacy Admin/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/18 Nov 2026/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/User First Time User signed in successfully/i)).toBeInTheDocument();
+  });
 });

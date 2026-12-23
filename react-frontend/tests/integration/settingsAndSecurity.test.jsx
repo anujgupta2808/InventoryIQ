@@ -20,7 +20,7 @@ describe('Integration — Settings, Security & Access Control', () => {
     };
     localStorage.setItem('iq_v4_session', JSON.stringify(session));
     storageService.setCollection('USERS', [MOCK_USER]);
-    await settingsRepository.set('default_shop', 'iq_team_members', [
+    await settingsRepository.set(`shop_${MOCK_USER.id}`, 'iq_team_members', [
       {
         id: MOCK_USER.id,
         name: MOCK_USER.name,
