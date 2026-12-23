@@ -19,6 +19,8 @@ export const LoginPage = () => {
   const [rememberMe, setRememberMe] = useState(true);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [needsEmailConfirm, setNeedsEmailConfirm] = useState(false);
+  const [resendingEmail, setResendingEmail] = useState(false);
 
   // MFA Challenge State
   const [isMFAChallenge, setIsMFAChallenge] = useState(false);
@@ -73,11 +75,13 @@ export const LoginPage = () => {
     }
 
     setLoading(true);
+    setNeedsEmailConfirm(false);
     try {
       const { inviteToken } = authService.parseInviteParamsFromUrl();
       const res = await login({ email: cleanEmail, password: cleanPass, rememberMe, inviteToken: inviteToken || null });
       if (!res.success) {
         setErrorMessage(res.message || 'Authentication failed. Please verify credentials.');
+        setNeedsEmailConfirm(Boolean(res.emailNotConfirmed || /email not confirmed/i.test(res.message || '')));
       } else if (res.requiresMFA) {
         setIsMFAChallenge(true);
         setMfaFactorId(res.factorId);
@@ -90,6 +94,20 @@ export const LoginPage = () => {
       showToast('System Error', msg, 'danger');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleResendConfirmation = async () => {
+    setResendingEmail(true);
+    try {
+      const res = await authService.resendConfirmationEmail(email);
+      if (res.success) {
+        showToast('Confirmation Sent', res.message, 'success');
+      } else {
+        showToast('Resend Failed', res.message || 'Unable to resend confirmation email.', 'danger');
+      }
+    } finally {
+      setResendingEmail(false);
     }
   };
 
@@ -248,9 +266,23 @@ export const LoginPage = () => {
 
               {/* Inline Error Banner */}
               {errorMessage && (
-                <div className="p-2 mb-3 rounded border border-danger border-opacity-50 d-flex align-items-center gap-2" style={{ background: 'rgba(239, 68, 68, 0.12)', color: '#FCA5A5', fontSize: '0.84rem' }}>
-                  <i className="bi bi-exclamation-triangle-fill text-danger flex-shrink-0"></i>
-                  <span>{errorMessage}</span>
+                <div className="p-2 mb-3 rounded border border-danger border-opacity-50" style={{ background: 'rgba(239, 68, 68, 0.12)', color: '#FCA5A5', fontSize: '0.84rem' }}>
+                  <div className="d-flex align-items-center gap-2">
+                    <i className="bi bi-exclamation-triangle-fill text-danger flex-shrink-0"></i>
+                    <span>{errorMessage}</span>
+                  </div>
+                  {needsEmailConfirm && (
+                    <div className="mt-2 pt-2 border-top border-danger border-opacity-25 d-flex justify-content-end">
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline-warning py-1 px-2"
+                        onClick={handleResendConfirmation}
+                        disabled={resendingEmail}
+                      >
+                        {resendingEmail ? 'Sending...' : 'Resend Confirmation Email'}
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 

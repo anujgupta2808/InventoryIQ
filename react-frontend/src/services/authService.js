@@ -431,7 +431,14 @@ export class AuthService {
         });
 
         if (error) {
-          return { success: false, message: error.message };
+          const isUnconfirmed = /email not confirmed/i.test(error.message || '');
+          return {
+            success: false,
+            emailNotConfirmed: isUnconfirmed,
+            message: isUnconfirmed
+              ? 'Email not confirmed. Check your inbox (and spam folder) for your verification link, or click "Resend Confirmation Email" below.'
+              : error.message
+          };
         }
 
         const supabaseUser = data.user;
@@ -661,10 +668,15 @@ export class AuthService {
     // 1. SUPABASE REGISTRATION
     if (isSupabaseConfigured()) {
       try {
+        const emailRedirectTo = (typeof window !== 'undefined' && window.location)
+          ? `${window.location.origin}${window.location.pathname}`
+          : undefined;
+
         const { data, error } = await supabase.auth.signUp({
           email: cleanEmail,
           password: cleanPass,
           options: {
+            ...(emailRedirectTo ? { emailRedirectTo } : {}),
             data: {
               full_name: cleanName,
               organization_name: cleanOrgName,
@@ -676,7 +688,14 @@ export class AuthService {
         });
 
         if (error) {
-          return { success: false, message: error.message };
+          const isUnconfirmed = /email not confirmed/i.test(error.message || '');
+          return {
+            success: false,
+            emailNotConfirmed: isUnconfirmed,
+            message: isUnconfirmed
+              ? 'Email not confirmed. Check your inbox (and spam folder) for your verification link, or click "Resend Confirmation Email" below.'
+              : error.message
+          };
         }
 
         let resolvedRole = matchedInvite?.valid ? matchedInvite.role : 'owner';
@@ -767,6 +786,41 @@ export class AuthService {
       user: safeUser,
       joinedInvite: Boolean(matchedInvite?.valid)
     };
+  }
+
+  /**
+   * Resend Supabase signup confirmation email
+   */
+  async resendConfirmationEmail(email) {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (!isValidEmail(cleanEmail)) {
+      return { success: false, message: 'Please enter a valid email address first.' };
+    }
+    if (!isSupabaseConfigured()) {
+      return { success: false, message: 'Cloud authentication service is not configured.' };
+    }
+
+    try {
+      const emailRedirectTo = (typeof window !== 'undefined' && window.location)
+        ? `${window.location.origin}${window.location.pathname}`
+        : undefined;
+
+      const { error } = await supabase.auth.resend({
+        type: 'signup',
+        email: cleanEmail,
+        options: emailRedirectTo ? { emailRedirectTo } : undefined
+      });
+
+      if (error) {
+        return { success: false, message: error.message };
+      }
+      return {
+        success: true,
+        message: `Confirmation email sent to ${cleanEmail}. Check your inbox and spam folder.`
+      };
+    } catch (err) {
+      return { success: false, message: err.message || 'Unable to resend confirmation email.' };
+    }
   }
 
   /**

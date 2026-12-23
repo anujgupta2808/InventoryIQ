@@ -150,4 +150,10 @@ describe('Integration — Authentication Workflow & Route Guarding', () => {
     expect(screen.queryByText(/18 Nov 2026/i)).not.toBeInTheDocument();
     expect(screen.getByText(/User First Time User signed in successfully/i)).toBeInTheDocument();
   });
+
+  it('validates email format cleanly when requesting confirmation email resend', async () => {
+    const invalidRes = await authService.resendConfirmationEmail('not-an-email');
+    expect(invalidRes.success).toBe(false);
+    expect(invalidRes.message).toMatch(/valid email/i);
+  });
 });
