@@ -95,10 +95,323 @@ export class AuthService {
     }
   }
 
+  getStoredInvitations() {
+    try {
+      const invites = safeGet(STORAGE_KEYS.INVITATIONS, []);
+      return Array.isArray(invites) ? invites : [];
+    } catch (e) {
+      console.warn('Failed to retrieve stored invitations:', e);
+      return [];
+    }
+  }
+
+  setStoredInvitations(invitations) {
+    safeSet(STORAGE_KEYS.INVITATIONS, Array.isArray(invitations) ? invitations : []);
+  }
+
+  buildInviteUrl({ token, email }) {
+    const params = new URLSearchParams();
+    if (token) params.set('invite', token);
+    if (email) params.set('email', String(email).trim().toLowerCase());
+    const query = params.toString();
+
+    if (typeof window !== 'undefined' && window.location) {
+      const base = `${window.location.origin}${window.location.pathname}`;
+      return `${base}${query ? `?${query}` : ''}#/register`;
+    }
+    return `https://inventoryiq.app/${query ? `?${query}` : ''}#/register`;
+  }
+
+  parseInviteParamsFromUrl() {
+    if (typeof window === 'undefined' || !window.location) {
+      return { inviteToken: '', email: '', isRegisterHash: false };
+    }
+    try {
+      const searchParams = new URLSearchParams(window.location.search || '');
+      const hash = window.location.hash || '';
+      const hashQueryIdx = hash.indexOf('?');
+      const hashParams = hashQueryIdx >= 0 ? new URLSearchParams(hash.slice(hashQueryIdx + 1)) : null;
+
+      const inviteToken = (searchParams.get('invite') || hashParams?.get('invite') || '').trim();
+      const email = (searchParams.get('email') || hashParams?.get('email') || '').trim().toLowerCase();
+      return { inviteToken, email, isRegisterHash: hash.startsWith('#/register') };
+    } catch {
+      return { inviteToken: '', email: '', isRegisterHash: false };
+    }
+  }
+
+  async createTeamInvitation({
+    name,
+    email,
+    role = 'staff',
+    organizationId,
+    organizationName = '',
+    organizationType = 'Retail Store / Shop',
+    gstin = '',
+    invitedBy = null,
+    inviterRole = 'owner'
+  }) {
+    const cleanName = String(name || '').trim();
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanRole = String(role || 'staff').trim().toLowerCase();
+    const actorRole = String(inviterRole || 'owner').trim().toLowerCase();
+
+    if (!cleanName || cleanName.length < 2) {
+      return { success: false, message: 'Member name must be at least 2 characters long.' };
+    }
+    if (!isValidEmail(cleanEmail)) {
+      return { success: false, message: 'Please enter a valid email address.' };
+    }
+    if (!['admin', 'manager', 'staff'].includes(cleanRole)) {
+      return { success: false, message: 'Invited role must be admin, manager, or staff.' };
+    }
+    if (!['owner', 'admin'].includes(actorRole)) {
+      return { success: false, message: 'Forbidden: Only an Owner or Admin can invite team members.' };
+    }
+    if (actorRole === 'admin' && cleanRole === 'admin') {
+      return { success: false, message: 'Forbidden: Administrators cannot invite other Administrators.' };
+    }
+
+    const token = (typeof crypto !== 'undefined' && crypto.randomUUID)
+      ? crypto.randomUUID()
+      : `inv_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+
+    if (isSupabaseConfigured()) {
+      try {
+        let targetOrgId = organizationId;
+        const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+        if (!targetOrgId || !uuidRegex.test(String(targetOrgId))) {
+          const { data: ensured } = await supabase.rpc('ensure_owner_organization', {
+            p_org_name: organizationName || 'My Store',
+            p_org_type: organizationType || 'Retail Store / Shop',
+            p_gstin: gstin || ''
+          });
+          if (ensured?.organization_id) {
+            targetOrgId = ensured.organization_id;
+          }
+        }
+
+        if (!targetOrgId || !uuidRegex.test(String(targetOrgId))) {
+          return { success: false, message: 'Valid cloud organization membership is required before inviting team members.' };
+        }
+
+        const redirectTo = this.buildInviteUrl({ token, email: cleanEmail });
+
+        try {
+          const { data: fnData, error: fnErr } = await supabase.functions.invoke('admin-user-management', {
+            body: {
+              action: 'invite_member',
+              organizationId: targetOrgId,
+              inviteEmail: cleanEmail,
+              newRole: cleanRole,
+              name: cleanName,
+              redirectTo
+            }
+          });
+          if (!fnErr && fnData?.success && fnData?.token) {
+            const inviteUrl = this.buildInviteUrl({ token: fnData.token, email: cleanEmail });
+            return {
+              success: true,
+              token: fnData.token,
+              inviteUrl,
+              emailDispatched: Boolean(fnData.emailDispatched),
+              invitation: fnData.invitation
+            };
+          }
+        } catch (_) {
+          // Fallback to RLS-protected insert when Edge Function isn't deployed
+        }
+
+        const { data: invRow, error: insertErr } = await supabase
+          .from('organization_invitations')
+          .insert({
+            organization_id: targetOrgId,
+            email: cleanEmail,
+            role: cleanRole,
+            token,
+            invited_by: invitedBy
+          })
+          .select()
+          .single();
+
+        if (insertErr) {
+          return { success: false, message: insertErr.message || 'Failed to create cloud invitation.' };
+        }
+
+        const inviteUrl = this.buildInviteUrl({ token, email: cleanEmail });
+        return {
+          success: true,
+          token,
+          inviteUrl,
+          emailDispatched: false,
+          invitation: invRow
+        };
+      } catch (err) {
+        return { success: false, message: err.message || 'Failed to create invitation.' };
+      }
+    }
+
+    if (import.meta.env.PROD) {
+      return {
+        success: false,
+        message: 'Invitation service unavailable: Production Supabase database connection is not configured.'
+      };
+    }
+
+    const existing = this.getStoredInvitations().filter(
+      inv => !(inv.email === cleanEmail && inv.organizationId === organizationId && inv.status === 'Invited')
+    );
+
+    const newInvitation = {
+      id: `inv_${token}`,
+      token,
+      organizationId: organizationId || 'default_shop',
+      organizationName: organizationName || 'InventoryIQ Workspace',
+      organizationType,
+      gstin,
+      name: cleanName,
+      email: cleanEmail,
+      role: cleanRole,
+      status: 'Invited',
+      invitedBy,
+      createdAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
+    };
+
+    this.setStoredInvitations([...existing, newInvitation]);
+
+    return {
+      success: true,
+      token,
+      inviteUrl: this.buildInviteUrl({ token, email: cleanEmail }),
+      emailDispatched: false,
+      invitation: newInvitation
+    };
+  }
+
+  async getInvitationDetails(token, email = '') {
+    const cleanToken = String(token || '').trim();
+    const cleanEmail = String(email || '').trim().toLowerCase();
+
+    if (isSupabaseConfigured() && cleanToken) {
+      try {
+        const { data, error } = await supabase.rpc('get_invitation_by_token', {
+          p_token: cleanToken
+        });
+        if (!error && data?.valid) {
+          return {
+            valid: true,
+            token: cleanToken,
+            email: String(data.email || '').toLowerCase(),
+            role: data.role || 'staff',
+            organizationId: data.organization_id,
+            organizationName: data.organization_name || 'Invited Organization',
+            organizationType: data.organization_type || 'Retail Store / Shop',
+            expiresAt: data.expires_at
+          };
+        }
+      } catch (err) {
+        console.warn('Invitation lookup error:', err.message);
+      }
+    }
+
+    const now = Date.now();
+    const invitations = this.getStoredInvitations();
+    const match = invitations.find(inv => {
+      if (inv.status !== 'Invited') return false;
+      if (inv.expiresAt && new Date(inv.expiresAt).getTime() <= now) return false;
+      if (cleanToken) return inv.token === cleanToken;
+      if (cleanEmail) return String(inv.email || '').toLowerCase() === cleanEmail;
+      return false;
+    });
+
+    if (!match) return { valid: false };
+
+    return {
+      valid: true,
+      token: match.token,
+      name: match.name || '',
+      email: String(match.email || '').toLowerCase(),
+      role: match.role || 'staff',
+      organizationId: match.organizationId,
+      organizationName: match.organizationName || 'Invited Organization',
+      organizationType: match.organizationType || 'Retail Store / Shop',
+      gstin: match.gstin || '',
+      expiresAt: match.expiresAt
+    };
+  }
+
+  async _resolveSupabaseUserProfile(supabaseUser, inviteToken = null) {
+    const userProfile = {
+      id: supabaseUser.id,
+      organizationId: `shop_${supabaseUser.id}`,
+      name: supabaseUser.user_metadata?.full_name || supabaseUser.email?.split('@')[0] || 'User',
+      email: supabaseUser.email,
+      role: 'owner',
+      organizationName: supabaseUser.user_metadata?.organization_name || '',
+      organizationType: supabaseUser.user_metadata?.organization_type || 'Retail Store / Shop',
+      gstin: supabaseUser.user_metadata?.gstin || '',
+      currency: 'INR',
+      currencySymbol: '₹'
+    };
+
+    try {
+      const { data: memberData } = await supabase
+        .from('organization_members')
+        .select('role, organization_id, organizations(name, organization_type, gstin)')
+        .eq('user_id', supabaseUser.id)
+        .maybeSingle();
+
+      if (memberData) {
+        userProfile.role = memberData.role || 'owner';
+        userProfile.organizationId = memberData.organization_id;
+        if (memberData.organizations) {
+          userProfile.organizationName = memberData.organizations.name;
+          userProfile.organizationType = memberData.organizations.organization_type;
+          userProfile.gstin = memberData.organizations.gstin || '';
+        }
+        return userProfile;
+      }
+
+      const tokenToTry = inviteToken || supabaseUser.user_metadata?.invite_token || null;
+      const { data: acceptData } = await supabase.rpc('accept_organization_invitation', {
+        p_token: tokenToTry
+      });
+
+      if (acceptData?.accepted && acceptData.organization_id) {
+        userProfile.role = acceptData.role || 'staff';
+        userProfile.organizationId = acceptData.organization_id;
+        userProfile.organizationName = acceptData.organization_name || userProfile.organizationName;
+        userProfile.organizationType = acceptData.organization_type || userProfile.organizationType;
+        userProfile.gstin = acceptData.gstin || userProfile.gstin;
+        userProfile.acceptedInvite = true;
+        return userProfile;
+      }
+
+      const { data: ownerData } = await supabase.rpc('ensure_owner_organization', {
+        p_org_name: userProfile.organizationName || `${userProfile.name}'s Store`,
+        p_org_type: userProfile.organizationType,
+        p_gstin: userProfile.gstin
+      });
+
+      if (ownerData?.organization_id) {
+        userProfile.role = ownerData.role || 'owner';
+        userProfile.organizationId = ownerData.organization_id;
+        userProfile.organizationName = ownerData.organization_name || userProfile.organizationName;
+        userProfile.organizationType = ownerData.organization_type || userProfile.organizationType;
+        userProfile.gstin = ownerData.gstin || userProfile.gstin;
+      }
+    } catch (dbErr) {
+      console.warn('Profile/Org load notice:', dbErr.message);
+    }
+
+    return userProfile;
+  }
+
   /**
    * Main Login Handler: Supabase Auth with TOTP MFA check (Fail Closed in Production)
    */
-  async login({ email, password, rememberMe = true }) {
+  async login({ email, password, rememberMe = true, inviteToken = null }) {
     const cleanEmail = String(email || '').trim().toLowerCase();
     const cleanPass = String(password || '');
 
@@ -145,39 +458,8 @@ export class AuthService {
           }
         }
 
-        // Fetch user profile and organization membership
-        let userProfile = {
-          id: supabaseUser.id,
-          organizationId: `shop_${supabaseUser.id}`,
-          name: supabaseUser.user_metadata?.full_name || supabaseUser.email?.split('@')[0] || 'User',
-          email: supabaseUser.email,
-          role: 'owner',
-          organizationName: supabaseUser.user_metadata?.organization_name || '',
-          organizationType: supabaseUser.user_metadata?.organization_type || 'Retail Store / Shop',
-          gstin: supabaseUser.user_metadata?.gstin || '',
-          currency: 'INR',
-          currencySymbol: '₹'
-        };
-
-        try {
-          const { data: memberData } = await supabase
-            .from('organization_members')
-            .select('role, organization_id, organizations(name, organization_type, gstin)')
-            .eq('user_id', supabaseUser.id)
-            .maybeSingle();
-
-          if (memberData) {
-            userProfile.role = memberData.role || 'owner';
-            userProfile.organizationId = memberData.organization_id;
-            if (memberData.organizations) {
-              userProfile.organizationName = memberData.organizations.name;
-              userProfile.organizationType = memberData.organizations.organization_type;
-              userProfile.gstin = memberData.organizations.gstin || '';
-            }
-          }
-        } catch (dbErr) {
-          console.warn('Profile/Org load notice:', dbErr.message);
-        }
+        // Fetch user profile and organization membership (auto-accepting pending invitations if any)
+        const userProfile = await this._resolveSupabaseUserProfile(supabaseUser, inviteToken);
 
         // Register session in backend
         await sessionService.registerCurrentSession(supabaseUser);
@@ -233,6 +515,34 @@ export class AuthService {
       currencySymbol: matchedUser.currencySymbol || '₹'
     };
 
+    if (inviteToken) {
+      const inviteDetails = await this.getInvitationDetails(inviteToken, cleanEmail);
+      if (inviteDetails?.valid && inviteDetails.email === cleanEmail) {
+        cleanUser.organizationId = inviteDetails.organizationId;
+        cleanUser.organizationName = inviteDetails.organizationName || cleanUser.organizationName;
+        cleanUser.businessName = inviteDetails.organizationName || cleanUser.businessName;
+        cleanUser.organizationType = inviteDetails.organizationType || cleanUser.organizationType;
+        cleanUser.role = inviteDetails.role;
+        const updatedUsers = allUsers.map(u =>
+          u.email && u.email.toLowerCase() === cleanEmail
+            ? {
+                ...u,
+                organizationId: cleanUser.organizationId,
+                organizationName: cleanUser.organizationName,
+                businessName: cleanUser.businessName,
+                organizationType: cleanUser.organizationType,
+                role: cleanUser.role
+              }
+            : u
+        );
+        this.setStoredUsers(updatedUsers);
+        const updatedInvites = this.getStoredInvitations().map(inv =>
+          inv.token === inviteDetails.token ? { ...inv, status: 'Accepted', acceptedAt: new Date().toISOString() } : inv
+        );
+        this.setStoredInvitations(updatedInvites);
+      }
+    }
+
     const sessionData = {
       user: cleanUser,
       token: generateSessionToken(),
@@ -280,18 +590,7 @@ export class AuthService {
     const user = sessionData.session.user;
     await sessionService.registerCurrentSession(user);
 
-    const userProfile = {
-      id: user.id,
-      organizationId: `shop_${user.id}`,
-      name: user.user_metadata?.full_name || user.email?.split('@')[0] || 'User',
-      email: user.email,
-      role: 'owner',
-      organizationName: user.user_metadata?.organization_name || '',
-      organizationType: user.user_metadata?.organization_type || 'Retail Store / Shop',
-      gstin: user.user_metadata?.gstin || '',
-      currency: 'INR',
-      currencySymbol: '₹'
-    };
+    const userProfile = await this._resolveSupabaseUserProfile(user);
 
     const newSession = {
       user: userProfile,
@@ -316,14 +615,15 @@ export class AuthService {
     password,
     organizationName,
     organizationType = 'Retail Store / Shop',
-    gstin = ''
+    gstin = '',
+    inviteToken = null
   }) {
     const cleanEmail = String(email || '').trim().toLowerCase();
     const cleanName = String(fullName || '').trim();
     const cleanPass = String(password || '');
-    const cleanOrgName = String(organizationName || '').trim();
-    const cleanOrgType = String(organizationType || '').trim() || 'Retail Store / Shop';
-    const cleanGstin = String(gstin || '').trim().toUpperCase();
+    let cleanOrgName = String(organizationName || '').trim();
+    let cleanOrgType = String(organizationType || '').trim() || 'Retail Store / Shop';
+    let cleanGstin = String(gstin || '').trim().toUpperCase();
 
     if (!cleanName || cleanName.length < 2) {
       return { success: false, message: 'Full Name must be at least 2 characters long.' };
@@ -331,6 +631,21 @@ export class AuthService {
     if (!isValidEmail(cleanEmail)) {
       return { success: false, message: 'Please enter a valid email address (e.g. name@company.com).' };
     }
+
+    const matchedInvite = await this.getInvitationDetails(inviteToken, cleanEmail);
+    if (matchedInvite?.valid && matchedInvite.email && matchedInvite.email !== cleanEmail) {
+      return {
+        success: false,
+        message: `This invitation was issued for ${matchedInvite.email}. Please register using that invited email address.`
+      };
+    }
+
+    if (matchedInvite?.valid) {
+      cleanOrgName = matchedInvite.organizationName || cleanOrgName || 'Invited Organization';
+      cleanOrgType = matchedInvite.organizationType || cleanOrgType;
+      cleanGstin = matchedInvite.gstin || cleanGstin;
+    }
+
     if (!cleanOrgName || cleanOrgName.length < 2) {
       return { success: false, message: 'Please enter your Organization or Business Name.' };
     }
@@ -354,7 +669,8 @@ export class AuthService {
               full_name: cleanName,
               organization_name: cleanOrgName,
               organization_type: cleanOrgType,
-              gstin: cleanGstin
+              gstin: cleanGstin,
+              ...(matchedInvite?.valid && matchedInvite.token ? { invite_token: matchedInvite.token } : {})
             }
           }
         });
@@ -363,15 +679,26 @@ export class AuthService {
           return { success: false, message: error.message };
         }
 
+        let resolvedRole = matchedInvite?.valid ? matchedInvite.role : 'owner';
+        let resolvedOrgId = matchedInvite?.valid ? matchedInvite.organizationId : null;
+
+        if (data.session && data.user) {
+          const profile = await this._resolveSupabaseUserProfile(data.user, matchedInvite?.token || inviteToken);
+          resolvedRole = profile.role;
+          resolvedOrgId = profile.organizationId;
+        }
+
         return {
           success: true,
           user: {
             id: data.user?.id,
             email: cleanEmail,
             name: cleanName,
-            role: 'owner',
+            role: resolvedRole,
+            organizationId: resolvedOrgId,
             organizationName: cleanOrgName
           },
+          joinedInvite: Boolean(matchedInvite?.valid),
           requiresEmailConfirmation: !data.session
         };
       } catch (err) {
@@ -395,9 +722,13 @@ export class AuthService {
 
     const { hash, salt, iterations } = await derivePasswordHash(cleanPass);
 
-    const orgId = (typeof crypto !== 'undefined' && crypto.randomUUID)
-      ? `org_${crypto.randomUUID()}`
-      : `org_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+    const orgId = matchedInvite?.valid
+      ? matchedInvite.organizationId
+      : ((typeof crypto !== 'undefined' && crypto.randomUUID)
+        ? `org_${crypto.randomUUID()}`
+        : `org_${Date.now()}_${Math.floor(Math.random() * 1000)}`);
+
+    const assignedRole = matchedInvite?.valid ? matchedInvite.role : 'owner';
 
     const newUser = {
       id: Date.now(),
@@ -407,7 +738,7 @@ export class AuthService {
       passwordHash: hash,
       salt,
       iterations,
-      role: 'owner',
+      role: assignedRole,
       organizationName: cleanOrgName,
       businessName: cleanOrgName,
       organizationType: cleanOrgType,
@@ -421,8 +752,21 @@ export class AuthService {
     const updatedUsers = [...allUsers, newUser];
     this.setStoredUsers(updatedUsers);
 
+    if (matchedInvite?.valid) {
+      const updatedInvites = this.getStoredInvitations().map(inv =>
+        inv.token === matchedInvite.token
+          ? { ...inv, status: 'Accepted', acceptedAt: new Date().toISOString() }
+          : inv
+      );
+      this.setStoredInvitations(updatedInvites);
+    }
+
     const { passwordHash, salt: _s, iterations: _it, ...safeUser } = newUser;
-    return { success: true, user: safeUser };
+    return {
+      success: true,
+      user: safeUser,
+      joinedInvite: Boolean(matchedInvite?.valid)
+    };
   }
 
   /**

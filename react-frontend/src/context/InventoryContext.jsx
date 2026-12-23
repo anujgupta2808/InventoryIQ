@@ -19,6 +19,8 @@ import { syncChannel } from '../services/syncChannel';
 import { checkDatabaseHealth } from '../database/db';
 import { licenseService } from '../services/licenseService';
 import { returnService } from '../services/returnService';
+import { settingsRepository } from '../repositories/settingsRepository';
+import { supabase, isSupabaseConfigured } from '../services/supabaseClient';
 
 const InventoryContext = createContext();
 
@@ -250,11 +252,69 @@ export const InventoryProvider = ({ children }) => {
     setAuditLogs(prev => [newLog, ...prev.filter(item => String(item.id) !== String(newLog.id))]);
   }, [user]);
 
+  // Handle Supabase Auth email invite / magic link redirects when unauthenticated
+  useEffect(() => {
+    if (!isSupabaseConfigured()) return undefined;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
+      if ((event === 'SIGNED_IN' || event === 'USER_UPDATED') && session?.user && !user) {
+        try {
+          const { inviteToken } = authService.parseInviteParamsFromUrl();
+          const resolvedProfile = await authService._resolveSupabaseUserProfile(session.user, inviteToken || null);
+          const targetShopId = resolvedProfile.organizationId || `shop_${resolvedProfile.id}`;
+          await storageService.initShop(targetShopId);
+
+          const sessionData = {
+            user: resolvedProfile,
+            access_token: session.access_token,
+            token: session.access_token,
+            rememberMe: true,
+            loginTime: new Date().toISOString(),
+            isSupabaseSession: true
+          };
+          authService._persistSession(sessionData, true);
+          setUser(resolvedProfile);
+          setIsAuthenticated(true);
+          setCurrentPage('dashboard');
+        } catch (err) {
+          console.warn('Auth state restoration notice:', err.message);
+        }
+      }
+    });
+    return () => subscription?.unsubscribe?.();
+  }, [user]);
+
   // --------------------------------------------------------------------------
   // AUTHENTICATION OPERATIONS (Delegated to authService)
   // --------------------------------------------------------------------------
-  const login = async ({ email, password, rememberMe = true }) => {
-    const result = await authService.login({ email, password, rememberMe });
+  const syncMemberActiveStatus = useCallback(async (shopIdToSync, signedInUser) => {
+    if (!shopIdToSync || !signedInUser?.email) return;
+    try {
+      const existing = await settingsRepository.get(shopIdToSync, 'iq_team_members');
+      if (!Array.isArray(existing) || existing.length === 0) return;
+      const emailLower = String(signedInUser.email).toLowerCase();
+      let changed = false;
+      const updated = existing.map(member => {
+        if (String(member.email || '').toLowerCase() === emailLower && member.status !== 'Active') {
+          changed = true;
+          return {
+            ...member,
+            status: 'Active',
+            role: signedInUser.role || member.role,
+            joinedAt: new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
+          };
+        }
+        return member;
+      });
+      if (changed) {
+        await settingsRepository.set(shopIdToSync, 'iq_team_members', updated);
+      }
+    } catch (e) {
+      console.warn('Team status sync notice:', e);
+    }
+  }, []);
+
+  const login = async ({ email, password, rememberMe = true, inviteToken = null }) => {
+    const result = await authService.login({ email, password, rememberMe, inviteToken });
     if (!result.success) {
       showToast('Authentication Failed', result.message, 'danger');
       return result;
@@ -268,6 +328,16 @@ export const InventoryProvider = ({ children }) => {
 
     const targetShopId = result.user.organizationId || result.user.shopId || (result.user.id ? `shop_${result.user.id}` : 'default_shop');
     await storageService.initShop(targetShopId);
+    await syncMemberActiveStatus(targetShopId, result.user);
+
+    if (typeof window !== 'undefined' && window.history?.replaceState && window.location.search.includes('invite=')) {
+      try {
+        const cleanUrl = `${window.location.origin}${window.location.pathname}${window.location.hash.split('?')[0]}`;
+        window.history.replaceState({}, document.title, cleanUrl);
+      } catch (_) {
+        // Ignore history state restrictions
+      }
+    }
 
     setUser(result.user);
     setIsAuthenticated(true);
@@ -319,6 +389,23 @@ export const InventoryProvider = ({ children }) => {
     return result;
   };
 
+  const inviteMember = async ({ name, email, role }) => {
+    if (!user) {
+      return { success: false, message: 'Authentication required to invite members.' };
+    }
+    return await authService.createTeamInvitation({
+      name,
+      email,
+      role,
+      organizationId: currentShopId,
+      organizationName: user.organizationName || user.businessName || 'InventoryIQ Workspace',
+      organizationType: user.organizationType || 'Retail Store / Shop',
+      gstin: user.gstin || '',
+      invitedBy: user.id,
+      inviterRole: user.role || 'owner'
+    });
+  };
+
   const register = async (userData) => {
     const result = await authService.register(userData);
     if (!result.success) {
@@ -328,8 +415,14 @@ export const InventoryProvider = ({ children }) => {
 
     setUsers(authService.getStoredUsers());
 
+    if (result.joinedInvite && result.user?.organizationId) {
+      await syncMemberActiveStatus(result.user.organizationId, result.user);
+    }
+
     if (result.requiresEmailConfirmation) {
       showToast('Confirmation Required', 'Account created! Please check your email to confirm registration before logging in.', 'info');
+    } else if (result.joinedInvite) {
+      showToast('Invitation Accepted!', `You joined ${result.user.organizationName} as ${(result.user.role || 'staff').toUpperCase()}. Please sign in with your password.`, 'success');
     } else {
       showToast('Registration Successful!', 'Your account has been registered. Please sign in with your credentials.', 'success');
     }
@@ -924,6 +1017,7 @@ export const InventoryProvider = ({ children }) => {
     login,
     verifyLoginMFA,
     register,
+    inviteMember,
     logout,
     resetTargetEmail,
     setResetTargetEmail,

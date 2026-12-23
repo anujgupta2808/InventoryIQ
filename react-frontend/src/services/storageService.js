@@ -13,7 +13,9 @@ export const STORAGE_KEYS = {
   SCHEMA_VERSION: 'iq_schema_version',
   THEME: 'iq_theme',
   SIDEBAR: 'iq_sidebar_collapsed',
-  DEVICE_ID: 'iq_device_id'
+  DEVICE_ID: 'iq_device_id',
+  USERS: 'iq_v4_users',
+  INVITATIONS: 'iq_v4_invitations'
 };
 
 class StorageService {
@@ -206,7 +208,7 @@ class StorageService {
 
   resetAll(seedData = {}) {
     const collections = [
-      'PRODUCTS', 'CATEGORIES', 'SALES', 'PURCHASES', 
+      'PRODUCTS', 'CATEGORIES', 'SALES', 'PURCHASES',
       'CUSTOMERS', 'SUPPLIERS', 'PAYMENTS', 'STOCK_MOVEMENTS', 'AUDIT_LOGS'
     ];
 

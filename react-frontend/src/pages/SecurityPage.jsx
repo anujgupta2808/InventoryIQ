@@ -4,6 +4,7 @@ import { usePermissions } from '../hooks/usePermissions';
 import { mfaService } from '../services/mfaService';
 import { isSupabaseConfigured } from '../services/supabaseClient';
 import { settingsRepository } from '../repositories/settingsRepository';
+import { authService } from '../services/authService';
 
 export const SecurityPage = () => {
   const {
@@ -18,6 +19,7 @@ export const SecurityPage = () => {
     showToast,
     logout,
     changePassword,
+    inviteMember,
     addAuditLog
   } = useInventory();
 
@@ -103,6 +105,8 @@ export const SecurityPage = () => {
 
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
   const [inviteData, setInviteData] = useState({ name: '', email: '', role: 'staff' });
+  const [latestInvite, setLatestInvite] = useState(null);
+  const [isInviting, setIsInviting] = useState(false);
 
   // --------------------------------------------------------------------------
   // AUDIT LOG FILTER
@@ -290,8 +294,28 @@ export const SecurityPage = () => {
   // --------------------------------------------------------------------------
   // TEAM MANAGEMENT HANDLERS (With Strict Anti-Role-Escalation Checks)
   // --------------------------------------------------------------------------
-  const handleInviteSubmit = (e) => {
+  const handleCopyInviteLink = async (member) => {
+    const url = member?.inviteUrl || (member?.inviteToken ? authService.buildInviteUrl({ token: member.inviteToken, email: member.email }) : '');
+    if (!url) {
+      showToast('Link Unavailable', 'Re-invite this member to generate a fresh login link.', 'warning');
+      return;
+    }
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+      }
+      showToast('Invite Link Copied', `Share this link with ${member.email} so they can set their password and sign in.`, 'success');
+    } catch {
+      showToast('Copy Link', url, 'info');
+    }
+  };
+
+  const handleInviteSubmit = async (e) => {
     e.preventDefault();
+    if (!canManageMembers) {
+      showToast('Access Denied', 'You do not have permission to invite team members.', 'danger');
+      return;
+    }
     if (!inviteData.name || !inviteData.email) {
       showToast('Validation Error', 'Name and email are required.', 'danger');
       return;
@@ -307,20 +331,56 @@ export const SecurityPage = () => {
       return;
     }
 
-    const newMember = {
-      id: `usr-${Date.now()}`,
-      name: inviteData.name.trim(),
-      email: inviteData.email.trim().toLowerCase(),
-      role: inviteData.role,
-      status: 'Invited',
-      joinedAt: 'Just now'
-    };
+    setIsInviting(true);
+    try {
+      const cleanName = inviteData.name.trim();
+      const cleanEmail = inviteData.email.trim().toLowerCase();
+      const res = await inviteMember({
+        name: cleanName,
+        email: cleanEmail,
+        role: inviteData.role
+      });
 
-    setTeamMembers(prev => [...prev, newMember]);
-    setInviteModalOpen(false);
-    setInviteData({ name: '', email: '', role: 'staff' });
-    showToast('Invitation Sent', `Invitation sent to ${newMember.email} with role [${newMember.role.toUpperCase()}].`, 'success');
-    addAuditLog('Member Invited', `Invited ${newMember.name} (${newMember.email}) as ${newMember.role}`);
+      if (!res?.success) {
+        showToast('Invitation Failed', res?.message || 'Unable to create invitation.', 'danger');
+        return;
+      }
+
+      const newMember = {
+        id: `usr-${Date.now()}`,
+        name: cleanName,
+        email: cleanEmail,
+        role: inviteData.role,
+        status: 'Invited',
+        inviteToken: res.token,
+        inviteUrl: res.inviteUrl,
+        joinedAt: 'Invited just now'
+      };
+
+      setTeamMembers(prev => [
+        ...prev.filter(m => String(m.email || '').toLowerCase() !== cleanEmail || m.role === 'owner'),
+        newMember
+      ]);
+      setLatestInvite({
+        name: cleanName,
+        email: cleanEmail,
+        role: inviteData.role,
+        inviteUrl: res.inviteUrl,
+        emailDispatched: Boolean(res.emailDispatched)
+      });
+      setInviteModalOpen(false);
+      setInviteData({ name: '', email: '', role: 'staff' });
+      showToast(
+        'Invitation Created',
+        res.emailDispatched
+          ? `Invitation email sent to ${cleanEmail}. You can also share the invite link directly.`
+          : `Share the generated invite link with ${cleanEmail} so they can create their password and log in.`,
+        'success'
+      );
+      addAuditLog('Member Invited', `Invited ${newMember.name} (${newMember.email}) as ${newMember.role}`);
+    } finally {
+      setIsInviting(false);
+    }
   };
 
   const handleChangeMemberRole = async (memberId, nextRole) => {
@@ -712,6 +772,34 @@ export const SecurityPage = () => {
           )}
         </div>
 
+        {latestInvite?.inviteUrl && (
+          <div className="p-3 mb-3 rounded border border-warning border-opacity-50" style={{ background: 'rgba(245, 185, 66, 0.08)' }}>
+            <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+              <div className="text-gold fw-semibold small">
+                <i className="bi bi-link-45deg me-1"></i>
+                Onboarding Link Ready for {latestInvite.name} ({latestInvite.role.toUpperCase()})
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm btn-gold py-1 px-2"
+                onClick={() => handleCopyInviteLink(latestInvite)}
+              >
+                <i className="bi bi-clipboard me-1"></i>Copy Invite Link
+              </button>
+            </div>
+            <div className="small text-secondary mb-2">
+              Send this link to <strong className="text-white">{latestInvite.email}</strong>. When they open it, they will set their own password and sign in directly into your organization with <strong className="text-white">{latestInvite.role.toUpperCase()}</strong> access.
+            </div>
+            <input
+              type="text"
+              readOnly
+              className="form-control form-control-sm bg-dark text-white border-secondary font-monospace"
+              value={latestInvite.inviteUrl}
+              onClick={(e) => e.target.select()}
+            />
+          </div>
+        )}
+
         <div className="table-responsive">
           <table className="table table-dark table-hover align-middle mb-0">
             <thead>
@@ -754,13 +842,27 @@ export const SecurityPage = () => {
                     </span>
                   </td>
                   <td>
-                    <span className="badge badge-success small">{member.status}</span>
+                    <span className={`badge small ${member.status === 'Active' ? 'badge-success' : 'badge-warning'}`}>
+                      {member.status}
+                    </span>
                   </td>
                   <td className="text-secondary small">{member.joinedAt}</td>
                   {canManageMembers && (
                     <td className="text-end">
                       {member.role !== 'owner' ? (
                         <div className="d-inline-flex align-items-center justify-content-end gap-2">
+                          {member.status === 'Invited' && (member.inviteUrl || member.inviteToken) && (
+                            <button
+                              type="button"
+                              className="btn btn-outline-warning btn-sm py-1 px-2 d-inline-flex align-items-center gap-1"
+                              style={{ fontSize: '0.78rem' }}
+                              onClick={() => handleCopyInviteLink(member)}
+                              title={`Copy invite link for ${member.email}`}
+                            >
+                              <i className="bi bi-link-45deg"></i>
+                              <span className="d-none d-md-inline">Copy Link</span>
+                            </button>
+                          )}
                           <select
                             className="form-select form-select-sm bg-dark text-white border-secondary d-inline-block"
                             style={{ width: 'auto', fontSize: '0.8rem' }}
@@ -823,6 +925,34 @@ export const SecurityPage = () => {
             )}
           </div>
         </div>
+
+        {latestInvite?.inviteUrl && (
+          <div className="p-3 mb-3 rounded border border-warning border-opacity-50" style={{ background: 'rgba(245, 185, 66, 0.08)' }}>
+            <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+              <div className="text-gold fw-semibold small">
+                <i className="bi bi-link-45deg me-1"></i>
+                Onboarding Link Ready for {latestInvite.name} ({latestInvite.role.toUpperCase()})
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm btn-gold py-1 px-2"
+                onClick={() => handleCopyInviteLink(latestInvite)}
+              >
+                <i className="bi bi-clipboard me-1"></i>Copy Invite Link
+              </button>
+            </div>
+            <div className="small text-secondary mb-2">
+              Send this link to <strong className="text-white">{latestInvite.email}</strong>. When they open it, they will set their own password and sign in directly into your organization with <strong className="text-white">{latestInvite.role.toUpperCase()}</strong> access.
+            </div>
+            <input
+              type="text"
+              readOnly
+              className="form-control form-control-sm bg-dark text-white border-secondary font-monospace"
+              value={latestInvite.inviteUrl}
+              onClick={(e) => e.target.select()}
+            />
+          </div>
+        )}
 
         <div className="table-responsive">
           <table className="table table-dark table-hover align-middle mb-0">
@@ -1087,8 +1217,8 @@ export const SecurityPage = () => {
                 >
                   Cancel
                 </button>
-                <button type="submit" className="btn-gold btn-sm fw-semibold">
-                  Send Invitation
+                <button type="submit" className="btn-gold btn-sm fw-semibold" disabled={isInviting}>
+                  {isInviting ? 'Creating Invite...' : 'Send Invitation'}
                 </button>
               </div>
             </form>

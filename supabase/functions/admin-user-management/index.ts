@@ -52,6 +52,91 @@ serve(async (req) => {
       });
     }
 
+    if (action === "invite_member") {
+      const cleanInviteEmail = String(inviteEmail || "").trim().toLowerCase();
+      const targetRole = String(newRole || "staff").trim().toLowerCase();
+
+      if (!cleanInviteEmail || !cleanInviteEmail.includes("@")) {
+        return new Response(JSON.stringify({ error: "Valid invite email is required" }), {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      if (!["admin", "manager", "staff"].includes(targetRole)) {
+        return new Response(JSON.stringify({ error: "Invalid invitation role" }), {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      if (memberRecord.role === "admin" && targetRole === "admin") {
+        return new Response(JSON.stringify({ error: "Forbidden: Administrators cannot invite other admins" }), {
+          status: 403,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      const inviteToken = crypto.randomUUID();
+      const { data: invRow, error: invErr } = await supabaseAdmin
+        .from("organization_invitations")
+        .insert({
+          organization_id: organizationId,
+          email: cleanInviteEmail,
+          role: targetRole,
+          token: inviteToken,
+          invited_by: user.id,
+        })
+        .select()
+        .single();
+
+      if (invErr) {
+        return new Response(JSON.stringify({ error: invErr.message }), {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      // Attempt Supabase Auth email invite if configured
+      let emailDispatched = false;
+      try {
+        const redirectTo = body.redirectTo || undefined;
+        const { error: mailErr } = await supabaseAdmin.auth.admin.inviteUserByEmail(cleanInviteEmail, {
+          redirectTo,
+          data: {
+            invite_token: inviteToken,
+            organization_id: organizationId,
+            invited_role: targetRole,
+          },
+        });
+        if (!mailErr) emailDispatched = true;
+      } catch (_) {
+        // Non-fatal: caller still gets shareable inviteToken link
+      }
+
+      await supabaseAdmin.from("security_events").insert({
+        user_id: user.id,
+        organization_id: organizationId,
+        event_type: "MEMBER_INVITED",
+        details: `Invited ${cleanInviteEmail} with role ${targetRole}`,
+        ip_address: req.headers.get("x-forwarded-for") || "unknown",
+        user_agent: req.headers.get("user-agent") || "unknown",
+      });
+
+      return new Response(
+        JSON.stringify({
+          success: true,
+          invitation: invRow,
+          token: inviteToken,
+          emailDispatched,
+        }),
+        {
+          status: 200,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        }
+      );
+    }
+
     if (action === "change_role") {
       // Non-owners cannot assign or modify the 'owner' role
       if (newRole === "owner" && memberRecord.role !== "owner") {

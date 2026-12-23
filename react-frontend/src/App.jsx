@@ -1,5 +1,6 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { useInventory } from './context/InventoryContext';
+import { authService } from './services/authService';
 
 // Components
 import { Sidebar } from './components/Sidebar';
@@ -34,18 +35,30 @@ import { PrivacyPolicyPage } from './pages/Legal/PrivacyPolicyPage';
 
 export function App() {
   const { currentPage, setCurrentPage, isAuthenticated, sidebarCollapsed } = useInventory();
+  const handledInviteRouteRef = useRef(false);
 
-  // Guard: Redirect authenticated users away from authentication views to the dashboard
+  // Consolidated Authentication & Invite Routing Guards
   useEffect(() => {
-    if (isAuthenticated && ['login', 'register', 'forgot-password', 'reset-password'].includes(currentPage)) {
-      setCurrentPage('dashboard');
+    if (isAuthenticated) {
+      if (['login', 'register', 'forgot-password', 'reset-password'].includes(currentPage)) {
+        setCurrentPage('dashboard');
+      }
+      return;
     }
-  }, [isAuthenticated, currentPage, setCurrentPage]);
 
-  // Guard: Prevent unauthenticated users from reaching protected dashboard pages
-  useEffect(() => {
+    if (!handledInviteRouteRef.current) {
+      const { inviteToken, isRegisterHash } = authService.parseInviteParamsFromUrl();
+      if (inviteToken || isRegisterHash) {
+        handledInviteRouteRef.current = true;
+        if (currentPage !== 'register') {
+          setCurrentPage('register');
+        }
+        return;
+      }
+    }
+
     const publicPages = ['login', 'register', 'forgot-password', 'reset-password', 'terms', 'privacy'];
-    if (!isAuthenticated && !publicPages.includes(currentPage)) {
+    if (!publicPages.includes(currentPage)) {
       setCurrentPage('login');
     }
   }, [isAuthenticated, currentPage, setCurrentPage]);

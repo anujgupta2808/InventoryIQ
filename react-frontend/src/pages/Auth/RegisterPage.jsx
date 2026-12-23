@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useInventory } from '../../context/InventoryContext';
 import { isSupabaseConfigured } from '../../services/supabaseClient';
+import { authService } from '../../services/authService';
 
 export const RegisterPage = () => {
   const { setCurrentPage, register, showToast, isAuthenticated } = useInventory();
@@ -16,6 +17,8 @@ export const RegisterPage = () => {
   const [agreeTerms, setAgreeTerms] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [inviteToken, setInviteToken] = useState('');
+  const [activeInvite, setActiveInvite] = useState(null);
 
   // Redirect to dashboard if already authenticated
   useEffect(() => {
@@ -23,6 +26,27 @@ export const RegisterPage = () => {
       setCurrentPage('dashboard');
     }
   }, [isAuthenticated, setCurrentPage]);
+
+  // Pre-fill organization & role when arriving from a team invitation link
+  useEffect(() => {
+    let isMounted = true;
+    const { inviteToken: urlToken, email: urlEmail } = authService.parseInviteParamsFromUrl();
+    if (!urlToken && !urlEmail) return () => { isMounted = false; };
+
+    if (urlEmail) setEmail(urlEmail);
+    if (urlToken) setInviteToken(urlToken);
+
+    authService.getInvitationDetails(urlToken, urlEmail).then((details) => {
+      if (!isMounted || !details?.valid) return;
+      setActiveInvite(details);
+      if (details.email) setEmail(details.email);
+      if (details.name) setFullName((prev) => prev || details.name);
+      if (details.organizationName) setOrganizationName(details.organizationName);
+      if (details.organizationType) setOrganizationType(details.organizationType);
+    }).catch(() => {});
+
+    return () => { isMounted = false; };
+  }, []);
 
   const calculateStrength = (pass) => {
     let score = 0;
@@ -115,7 +139,8 @@ export const RegisterPage = () => {
         organizationName: cleanOrgName,
         organizationType: cleanOrgType,
         gstin: cleanGstin,
-        password
+        password,
+        inviteToken: inviteToken || activeInvite?.token || null
       });
 
       if (!res.success) {
@@ -160,9 +185,25 @@ export const RegisterPage = () => {
         {/* Right Side: Registration Form */}
         <div className="auth-card-panel">
           <div className="auth-header">
-            <h3 className="auth-title">Create Account</h3>
-            <p className="auth-subtitle">Register your organization & setup commercial catalog</p>
+            <h3 className="auth-title">{activeInvite?.valid ? 'Accept Team Invitation' : 'Create Account'}</h3>
+            <p className="auth-subtitle">
+              {activeInvite?.valid
+                ? `Join ${activeInvite.organizationName} as ${(activeInvite.role || 'staff').toUpperCase()}`
+                : 'Register your organization & setup commercial catalog'}
+            </p>
           </div>
+
+          {activeInvite?.valid && (
+            <div className="p-3 mb-3 rounded border border-warning border-opacity-50 text-start" style={{ background: 'rgba(245, 185, 66, 0.12)' }}>
+              <div className="fw-semibold text-gold small mb-1">
+                <i className="bi bi-envelope-check-fill me-1"></i>
+                Organization Invitation ({(activeInvite.role || 'staff').toUpperCase()})
+              </div>
+              <p className="text-secondary small mb-0">
+                You were invited to join <strong className="text-white">{activeInvite.organizationName}</strong>. Choose your password below to activate your account and sign in.
+              </p>
+            </div>
+          )}
 
           {/* Production Configuration Guard */}
           {import.meta.env.PROD && !isSupabaseConfigured() && (
@@ -220,6 +261,7 @@ export const RegisterPage = () => {
                     className="form-control-iq"
                     placeholder="name@business.com"
                     value={email}
+                    disabled={Boolean(activeInvite?.valid && activeInvite.email)}
                     onChange={(e) => {
                       setEmail(e.target.value);
                       if (errorMessage) setErrorMessage('');
@@ -240,6 +282,7 @@ export const RegisterPage = () => {
                     className="form-control-iq"
                     placeholder="e.g. Apex Enterprises Pvt Ltd"
                     value={organizationName}
+                    disabled={Boolean(activeInvite?.valid)}
                     onChange={(e) => {
                       setOrganizationName(e.target.value);
                       if (errorMessage) setErrorMessage('');
@@ -258,6 +301,7 @@ export const RegisterPage = () => {
                     className="form-select-iq"
                     style={{ paddingLeft: '2.75rem' }}
                     value={organizationType}
+                    disabled={Boolean(activeInvite?.valid)}
                     onChange={(e) => setOrganizationType(e.target.value)}
                   >
                     <option value="Retail Store / Shop">Retail Store / Shop</option>
@@ -424,7 +468,7 @@ export const RegisterPage = () => {
               ) : (
                 <>
                   <i className="bi bi-person-check-fill"></i>
-                  <span>Register Organization & Workspace</span>
+                  <span>{activeInvite?.valid ? 'Accept Invitation & Create Account' : 'Register Organization & Workspace'}</span>
                 </>
               )}
             </button>

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useInventory } from '../../context/InventoryContext';
 import { isSupabaseConfigured } from '../../services/supabaseClient';
+import { authService } from '../../services/authService';
 
 export const LoginPage = () => {
   const {
@@ -73,7 +74,8 @@ export const LoginPage = () => {
 
     setLoading(true);
     try {
-      const res = await login({ email: cleanEmail, password: cleanPass, rememberMe });
+      const { inviteToken } = authService.parseInviteParamsFromUrl();
+      const res = await login({ email: cleanEmail, password: cleanPass, rememberMe, inviteToken: inviteToken || null });
       if (!res.success) {
         setErrorMessage(res.message || 'Authentication failed. Please verify credentials.');
       } else if (res.requiresMFA) {
