@@ -38,8 +38,8 @@ jobs:
 
       - name: Build React application
         env:
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://lovntapodnwrrdhxkimc.supabase.co' }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY || 'sb_publishable_DhkDUxMlrPvF_oCgHNJ6pg_D9usJQ1k' }}
         run: |
           cd react-frontend
           npm run build
