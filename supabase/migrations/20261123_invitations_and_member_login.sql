@@ -190,6 +190,9 @@ DECLARE
     v_user_id UUID;
     v_existing RECORD;
     v_new_org_id UUID;
+    v_clean_name TEXT;
+    v_clean_type TEXT;
+    v_slug TEXT;
 BEGIN
     v_user_id := auth.uid();
     IF v_user_id IS NULL THEN
@@ -213,12 +216,21 @@ BEGIN
         );
     END IF;
 
-    INSERT INTO public.organizations (name, organization_type, gstin, owner_id)
+    v_clean_name := COALESCE(NULLIF(trim(p_org_name), ''), 'My Store');
+    v_clean_type := COALESCE(NULLIF(trim(p_org_type), ''), 'Retail Store / Shop');
+    v_slug := regexp_replace(lower(v_clean_name), '[^a-z0-9]+', '-', 'g');
+    v_slug := trim(both '-' from v_slug);
+    IF v_slug = '' THEN
+        v_slug := 'store';
+    END IF;
+    v_slug := v_slug || '-' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 8);
+
+    INSERT INTO public.organizations (name, slug, organization_type, gstin)
     VALUES (
-        COALESCE(NULLIF(trim(p_org_name), ''), 'My Store'),
-        COALESCE(NULLIF(trim(p_org_type), ''), 'Retail Store / Shop'),
-        NULLIF(trim(p_gstin), ''),
-        v_user_id
+        v_clean_name,
+        v_slug,
+        v_clean_type,
+        NULLIF(trim(p_gstin), '')
     )
     RETURNING id INTO v_new_org_id;
 
@@ -227,8 +239,8 @@ BEGIN
 
     RETURN jsonb_build_object(
         'organization_id', v_new_org_id,
-        'organization_name', COALESCE(NULLIF(trim(p_org_name), ''), 'My Store'),
-        'organization_type', COALESCE(NULLIF(trim(p_org_type), ''), 'Retail Store / Shop'),
+        'organization_name', v_clean_name,
+        'organization_type', v_clean_type,
         'gstin', COALESCE(trim(p_gstin), ''),
         'role', 'owner'
     );
@@ -237,3 +249,9 @@ $$;
 
 REVOKE ALL ON FUNCTION public.ensure_owner_organization(TEXT, TEXT, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.ensure_owner_organization(TEXT, TEXT, TEXT) TO authenticated;
+
+-- 5. Pin search_path on security-definer helpers from initial migration
+ALTER FUNCTION public.is_org_member(UUID) SET search_path = public;
+ALTER FUNCTION public.get_org_role(UUID) SET search_path = public;
+ALTER FUNCTION public.handle_new_user() SET search_path = public;
+ALTER FUNCTION public.create_sale_atomic(UUID, TEXT, TEXT, TEXT, TEXT, UUID, JSONB, NUMERIC, NUMERIC, NUMERIC, TEXT) SET search_path = public;
