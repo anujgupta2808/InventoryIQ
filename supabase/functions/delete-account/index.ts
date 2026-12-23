@@ -87,14 +87,24 @@ serve(async (req) => {
     }
 
     // 2. Clean user-scoped records cleanly before removing auth user
+    if (user.email) {
+      await supabaseAdmin
+        .from("organization_invitations")
+        .delete()
+        .ilike("email", user.email.trim().toLowerCase());
+    }
+    await supabaseAdmin
+      .from("audit_logs")
+      .update({ user_name: "Deleted User" })
+      .eq("user_id", user.id);
     await supabaseAdmin.from("organization_members").delete().eq("user_id", user.id);
     await supabaseAdmin.from("devices").delete().eq("user_id", user.id);
     await supabaseAdmin.from("user_sessions").delete().eq("user_id", user.id);
     await supabaseAdmin.from("security_events").delete().eq("user_id", user.id);
     await supabaseAdmin.from("profiles").delete().eq("id", user.id);
 
-    // 3. Permanently remove user from Supabase Auth (auth.users)
-    const { error: deleteUserErr } = await supabaseAdmin.auth.admin.deleteUser(user.id);
+    // 3. Permanently hard-delete user from Supabase Auth (auth.users)
+    const { error: deleteUserErr } = await supabaseAdmin.auth.admin.deleteUser(user.id, false);
     if (deleteUserErr) {
       throw new Error(`Failed to delete auth account: ${deleteUserErr.message}`);
     }
